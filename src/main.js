@@ -144,10 +144,16 @@ async function runMontage() {
     setProgress(32, 'Préparation des coupes…', `${segments.length} segment(s) conservé(s).${hasAudio ? ' Encodage de la vidéo et du son.' : ' Aucun son détecté : export vidéo sans piste audio.'}`);
     const filters = [];
     const concatParts = [];
+    // Each input stream is split before trimming so FFmpeg never has to
+    // consume the same input pad from multiple filters.
+    filters.push(`[0:v]split=${segments.length}${segments.map((_, i) => `[vsrc${i}]`).join('')}`);
+    if (hasAudio) {
+      filters.push(`[0:a]asplit=${segments.length}${segments.map((_, i) => `[asrc${i}]`).join('')}`);
+    }
     segments.forEach(([from, to], index) => {
-      filters.push(`[0:v]trim=start=${from.toFixed(3)}:end=${to.toFixed(3)},setpts=PTS-STARTPTS,${shape}[v${index}]`);
+      filters.push(`[vsrc${index}]trim=start=${from.toFixed(3)}:end=${to.toFixed(3)},setpts=PTS-STARTPTS,${shape}[v${index}]`);
       if (hasAudio) {
-        filters.push(`[0:a]atrim=start=${from.toFixed(3)}:end=${to.toFixed(3)},asetpts=PTS-STARTPTS[a${index}]`);
+        filters.push(`[asrc${index}]atrim=start=${from.toFixed(3)}:end=${to.toFixed(3)},asetpts=PTS-STARTPTS[a${index}]`);
         concatParts.push(`[v${index}][a${index}]`);
       } else {
         concatParts.push(`[v${index}]`);
