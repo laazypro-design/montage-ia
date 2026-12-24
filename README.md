@@ -1,60 +1,40 @@
-# MONTAGE AI — version navigateur gratuite (Étape 1)
+# MONTAGE AI
 
-Cette variante est une application statique publiée sur GitHub Pages. Le montage vidéo se fait dans le navigateur grâce à FFmpeg.wasm : aucun serveur vidéo, aucun Linux à installer sur le Chromebook et aucun frais d'hébergement backend.
+MONTAGE AI est une application web de montage vidéo. La version actuellement publiée utilise FFmpeg.wasm directement dans le navigateur.
 
-## Déploiement sans terminal sur le Chromebook
+## Ouvrir le projet
+- Dépôt : https://github.com/laazypro-design/montage-ia
+- Site GitHub Pages : https://laazypro-design.github.io/montage-ia/
+- Vérifications de publication : https://github.com/laazypro-design/montage-ia/actions
 
-1. Crée un compte GitHub gratuit sur https://github.com/join si nécessaire.
-2. Crée un dépôt public nommé `montage-ai`.
-3. Décompresse `MONTAGE_AI_GitHub_Gratuit.zip` avec l'application Fichiers du Chromebook.
-4. Dans le dépôt GitHub, clique **Add file > Upload files** et dépose les fichiers du projet.
-5. Le dossier `.github` est caché sur certains systèmes : dans l'application Fichiers, active l'affichage des fichiers cachés avec `Ctrl + H`, puis vérifie que `.github/workflows/deploy.yml` est bien envoyé. Si l'interface d'envoi ne conserve pas le dossier caché, crée le fichier via **Add file > Create new file**, nomme-le `.github/workflows/deploy.yml` et copie son contenu depuis le ZIP.
-6. Clique **Commit changes**.
-7. Ouvre l'onglet **Settings > Pages** du dépôt.
-8. Dans **Build and deployment > Source**, sélectionne **GitHub Actions**.
-9. Ouvre l'onglet **Actions** et attends que « Publier MONTAGE AI sur GitHub Pages » affiche une coche verte.
-10. L'adresse du site sera de la forme `https://TON-PSEUDO.github.io/montage-ai/`.
-
-Aucun terminal ni Linux n'est nécessaire sur ton Chromebook. GitHub Actions construit et publie le site automatiquement.
+## Fonctions présentes
+- Import vidéo depuis l'appareil.
+- Détection et coupe automatique des silences audio.
+- Export MP4 H.264 avec audio AAC lorsque la vidéo possède une piste audio.
+- Formats 16:9, 9:16 et original.
+- Aperçu et téléchargement du résultat.
 
 ## Utilisation
+1. Ouvrir le site dans Chrome.
+2. Importer une vidéo courte.
+3. Choisir le format et les réglages de détection des silences.
+4. Lancer le montage et garder l'onglet ouvert.
+5. Télécharger le MP4 généré.
 
-1. Ouvre le lien GitHub Pages dans Chrome.
-2. Choisis une petite vidéo de test.
-3. Choisis 16:9, 9:16 ou le format d'origine.
-4. Choisis le seuil de silence et la durée minimale.
-5. Clique « Lancer le montage automatique » et garde l'onglet ouvert.
-6. Télécharge le MP4.
+Le moteur FFmpeg WebAssembly doit être téléchargé lors de son premier chargement. Une connexion Internet est donc nécessaire au démarrage.
 
-Au premier lancement, le navigateur télécharge le moteur FFmpeg WebAssembly (~30 Mo). Il faut une connexion Internet pour ce premier chargement.
+## Chromebook avec 4 Go de RAM
+Commencer avec une vidéo courte, en 720p, idéalement inférieure à 100 Mo. La limite actuelle dans l'interface est de 150 Mo, mais elle ne garantit pas que chaque fichier de cette taille pourra être traité. FFmpeg.wasm consomme beaucoup de mémoire et peut être lent.
 
-## Limites importantes
+Les formats annoncés ne garantissent pas la prise en charge de tous les codecs contenus dans les fichiers MOV, MKV, MP4 ou WEBM.
 
-- Cette version est conçue pour Chromebook avec 4 Go de RAM : limite d'import fixée à 150 Mo ; commencer plutôt par des vidéos de moins de 100 Mo, courtes et en 720p.
-- FFmpeg.wasm est beaucoup plus lent qu'un FFmpeg natif et consomme beaucoup de mémoire. Les vidéos longues ou 4K peuvent échouer.
-- Le navigateur doit rester ouvert pendant le montage.
-- La coupe des silences se base sur le volume audio : musique, bruit ambiant ou micro ouvert peuvent empêcher de détecter les pauses.
-- Le filtre de cette première version suppose une piste audio. Les fichiers sans audio ne sont pas encore pris en charge.
-- Le ratio 16:9 ou 9:16 est obtenu par mise à l'échelle et bandes de remplissage, pas par recadrage intelligent.
-- Les rushs ne sont pas téléversés sur GitHub ; le code du site est public.
-- Le moteur FFmpeg est téléchargé depuis les fichiers publiés avec le site ; le premier chargement nécessite Internet.
+## Confidentialité et architecture
+Dans cette version, les vidéos sont traitées dans le navigateur et ne sont pas téléversées dans le dépôt GitHub. GitHub Pages héberge seulement les fichiers de l'application.
 
-## Gratuité et confidentialité
+**Le traitement cloud n'est pas encore disponible.** Un hébergement statique GitHub Pages ne constitue pas un serveur de calcul vidéo. Le passage au cloud demandera un service séparé, dont les quotas, coûts éventuels, conditions de conservation et règles de confidentialité devront être vérifiés. Aucun service payant ni transfert vidéo à un tiers ne sera activé sans consentement explicite.
 
-- GitHub Pages est disponible gratuitement pour les dépôts publics.
-- GitHub Actions fournit le processus de construction/publication du site ; cette utilisation standard est gratuite pour les dépôts publics selon les conditions GitHub.
-- Aucun stockage vidéo cloud n'est inclus ou utilisé.
-- Aucune clé API n'est demandée ou intégrée dans cette étape.
-- Le dépôt et le site publiés sont publics : ne place aucune clé, mot de passe, rush ou donnée personnelle dans le dépôt.
+## IA
+La version actuelle ne propose pas encore d'analyse IA de contenu, de sous-titres IA, de voix off IA ou d'analyse de références vidéo. Ces fonctions seront ajoutées progressivement. Les services externes resteront facultatifs ; aucune clé API ne doit être publiée dans le dépôt public.
 
-## Étapes futures
-
-2. Sous-titres et zooms (à évaluer selon les performances du Chromebook).
-3. Analyse de style depuis des références YouTube (nécessitera un service/API externe et ses quotas).
-4. Plan de montage IA JSON et validation.
-5. Voix off et connexions API.
-6. Timeline de correction.
-
-Les versions des paquets FFmpeg.wasm sont alignées sur la documentation officielle consultée le 24 décembre 2026. Vite est configuré sur la branche 8.x.
-
-Les étapes IA utilisant Gemini ou ElevenLabs ne peuvent pas être promises à 100 % gratuites et illimitées ; elles seront optionnelles et ne seront activées qu'après vérification de leurs quotas et conditions.
+## Tests
+Le workflow GitHub Actions a validé la compilation et le déploiement du site pour le commit `d0787a884f0734dbe38b42279d2aeb09ac796e3a`. Cela ne remplace pas un test de montage vidéo réel dans ChromeOS. Le rendu sur le Chromebook cible reste à valider avec des vidéos d'essai.
