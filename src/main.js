@@ -15,9 +15,10 @@ const showError = (message) => {
   $('error').classList.remove('hidden');
 };
 const setProgress = (percent, title, detail) => {
+  const safePercent = Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : 0;
   $('progress-wrap').classList.remove('hidden');
-  $('progress-bar').style.width = `${Math.max(0, Math.min(100, percent))}%`;
-  $('progress-percent').textContent = `${Math.round(percent)}%`;
+  $('progress-bar').style.width = `${safePercent}%`;
+  $('progress-percent').textContent = `${Math.round(safePercent)}%`;
   $('progress-title').textContent = title;
   $('progress-detail').textContent = detail;
 };
@@ -28,6 +29,8 @@ input.addEventListener('change', () => {
   $('result').classList.add('hidden');
   if (outputUrl) URL.revokeObjectURL(outputUrl);
   outputUrl = null;
+  $('preview').removeAttribute('src');
+  $('preview').load();
   if (!selectedFile) {
     $('file-summary').classList.add('hidden');
     start.disabled = true;
@@ -106,7 +109,8 @@ async function runMontage() {
   const logLines = [];
   const onLog = ({ message }) => logLines.push(message);
   const onProgress = ({ progress }) => {
-    setProgress(35 + Math.max(0, Math.min(1, progress)) * 60, 'Création du MP4…', 'Garde cet onglet ouvert jusqu’à la fin.');
+    const safeProgress = Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : 0;
+    setProgress(35 + safeProgress * 60, 'Création du MP4…', 'Garde cet onglet ouvert jusqu’à la fin.');
   };
   ffmpeg.on('log', onLog);
   const inputName = `rush.${selectedFile.name.split('.').pop().toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4'}`;
@@ -174,13 +178,14 @@ async function runMontage() {
     if (code !== 0) throw new Error('FFmpeg n’a pas pu terminer le rendu. Essaie une vidéo plus courte ou en 720p.');
     setProgress(97, 'Préparation du téléchargement…', 'Presque terminé.');
     const data = await ffmpeg.readFile(outputName);
-    outputUrl = URL.createObjectURL(new Blob([data.buffer], { type: 'video/mp4' }));
+    outputUrl = URL.createObjectURL(new Blob([data], { type: 'video/mp4' }));
     $('preview').src = outputUrl;
     $('download').href = outputUrl;
     $('stats').textContent = `Durée estimée conservée : ${Math.round(kept)} s sur ${Math.round(duration)} s · ${segments.length} segment(s)${hasAudio ? '' : ' · sans audio'}`;
     $('result').classList.remove('hidden');
     setProgress(100, 'Montage terminé !', 'Ton fichier MP4 est prêt à être téléchargé.');
   } catch (error) {
+    $('progress-wrap').classList.add('hidden');
     showError(error?.message || 'Une erreur inconnue est survenue.');
   } finally {
     ffmpeg.off('log', onLog);
