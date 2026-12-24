@@ -1,3 +1,4 @@
+
 name: Publier MONTAGE AI sur GitHub Pages
 
 on:
@@ -18,23 +19,29 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Récupérer le projet
+      - name: Récupérer le code
         uses: actions/checkout@v4
+
       - name: Installer Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
+          cache: ""
+
       - name: Installer les dépendances
         run: npm install
+
       - name: Construire le site
         run: npm run build
-      - name: Préparer GitHub Pages
+
+      - name: Configurer Pages
         uses: actions/configure-pages@v5
-      - name: Charger le site construit
+
+      - name: Préparer le site
         uses: actions/upload-pages-artifact@v3
         with:
           path: ./dist
+
   deploy:
     environment:
       name: github-pages
