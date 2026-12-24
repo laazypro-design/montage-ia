@@ -105,6 +105,9 @@ async function runMontage() {
   $('result').classList.add('hidden');
   const logLines = [];
   const onLog = ({ message }) => logLines.push(message);
+  const onProgress = ({ progress }) => {
+    setProgress(35 + Math.max(0, Math.min(1, progress)) * 60, 'Création du MP4…', 'Garde cet onglet ouvert jusqu’à la fin.');
+  };
   ffmpeg.on('log', onLog);
   const inputName = `rush.${selectedFile.name.split('.').pop().toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4'}`;
   const outputName = 'montage-ai.mp4';
@@ -113,42 +116,54 @@ async function runMontage() {
     setProgress(12, 'Lecture de la vidéo…', 'Préparation du fichier dans le moteur local.');
     await ffmpeg.writeFile(inputName, new Uint8Array(await selectedFile.arrayBuffer()));
 
-    setProgress(18, 'Analyse des silences…', 'Le son est analysé pour repérer les pauses.');
+    setProgress(18, 'Analyse de la vidéo…', 'Lecture des informations et recherche des pauses audio.');
     logLines.length = 0;
-    const detectCode = await ffmpeg.exec([
-      '-i', inputName, '-vn', '-af',
-      `silencedetect=noise=${$('threshold').value}dB:d=${$('silence-duration').value}`,
-      '-f', 'null', '-'
-    ]);
-    if (detectCode !== 0) throw new Error('Analyse audio impossible. Vérifie que la vidéo possède une piste audio.');
-    const logText = logLines.join('\n');
-    const durationMatch = logText.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
+    await ffmpeg.exec(['-i', inputName, '-f', 'null', '-']);
+    const probeLog = logLines.join('\n');
+    const durationMatch = probeLog.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
     if (!durationMatch) throw new Error('Durée vidéo non détectée. Essaie un fichier MP4 courant.');
     const duration = Number(durationMatch[1]) * 3600 + Number(durationMatch[2]) * 60 + Number(durationMatch[3]);
-    const silences = parseSilences(logText);
+    if (!Number.isFinite(duration) || duration <= 0) throw new Error('La durée de cette vidéo est invalide.');
+    const hasAudio = /Stream #0:\d+[^\n]*Audio:/i.test(probeLog);
+    let silences = [];
+    if (hasAudio) {
+      logLines.length = 0;
+      const detectCode = await ffmpeg.exec([
+        '-i', inputName, '-vn', '-af',
+        `silencedetect=noise=${$('threshold').value}dB:d=${$('silence-duration').value}`,
+        '-f', 'null', '-'
+      ]);
+      if (detectCode !== 0) throw new Error('Analyse audio impossible. Essaie un autre fichier vidéo.');
+      silences = parseSilences(logLines.join('\n'));
+    }
     const segments = makeActiveSegments(duration, silences);
     const kept = segments.reduce((sum, segment) => sum + segment[1] - segment[0], 0);
     const ratio = $('ratio').value;
     const shape = videoFilter(ratio);
 
-    setProgress(32, 'Préparation des coupes…', `${segments.length} segment(s) conservé(s). Encodage MP4 en cours.`);
+    setProgress(32, 'Préparation des coupes…', `${segments.length} segment(s) conservé(s).${hasAudio ? ' Encodage de la vidéo et du son.' : ' Aucun son détecté : export vidéo sans piste audio.'}`);
     const filters = [];
     const concatParts = [];
     segments.forEach(([from, to], index) => {
       filters.push(`[0:v]trim=start=${from.toFixed(3)}:end=${to.toFixed(3)},setpts=PTS-STARTPTS,${shape}[v${index}]`);
-      filters.push(`[0:a]atrim=start=${from.toFixed(3)}:end=${to.toFixed(3)},asetpts=PTS-STARTPTS[a${index}]`);
-      concatParts.push(`[v${index}][a${index}]`);
+      if (hasAudio) {
+        filters.push(`[0:a]atrim=start=${from.toFixed(3)}:end=${to.toFixed(3)},asetpts=PTS-STARTPTS[a${index}]`);
+        concatParts.push(`[v${index}][a${index}]`);
+      } else {
+        concatParts.push(`[v${index}]`);
+      }
     });
-    filters.push(`${concatParts.join('')}concat=n=${segments.length}:v=1:a=1[outv][outa]`);
+    filters.push(hasAudio
+      ? `${concatParts.join('')}concat=n=${segments.length}:v=1:a=1[outv][outa]`
+      : `${concatParts.join('')}concat=n=${segments.length}:v=1:a=0[outv]`);
 
-    const args = ['-i', inputName, '-filter_complex', filters.join(';'),
-      '-map', '[outv]', '-map', '[outa]', '-c:v', 'libx264', '-preset', 'ultrafast',
-      '-crf', '28', '-threads', '1', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
-      '-b:a', '128k', '-movflags', '+faststart', outputName];
+    const args = ['-i', inputName, '-filter_complex', filters.join(';'), '-map', '[outv]'];
+    if (hasAudio) args.push('-map', '[outa]');
+    args.push('-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '28', '-threads', '1', '-pix_fmt', 'yuv420p');
+    if (hasAudio) args.push('-c:a', 'aac', '-b:a', '128k');
+    args.push('-movflags', '+faststart', outputName);
 
-    ffmpeg.on('progress', ({ progress }) => {
-      setProgress(35 + Math.max(0, Math.min(1, progress)) * 60, 'Création du MP4…', 'Garde cet onglet ouvert jusqu’à la fin.');
-    });
+    ffmpeg.on('progress', onProgress);
     const code = await ffmpeg.exec(args);
     if (code !== 0) throw new Error('FFmpeg n’a pas pu terminer le rendu. Essaie une vidéo plus courte ou en 720p.');
     setProgress(97, 'Préparation du téléchargement…', 'Presque terminé.');
@@ -156,14 +171,17 @@ async function runMontage() {
     outputUrl = URL.createObjectURL(new Blob([data.buffer], { type: 'video/mp4' }));
     $('preview').src = outputUrl;
     $('download').href = outputUrl;
-    $('stats').textContent = `Durée estimée conservée : ${Math.round(kept)} s sur ${Math.round(duration)} s · ${segments.length} segment(s)`;
+    $('stats').textContent = `Durée estimée conservée : ${Math.round(kept)} s sur ${Math.round(duration)} s · ${segments.length} segment(s)${hasAudio ? '' : ' · sans audio'}`;
     $('result').classList.remove('hidden');
     setProgress(100, 'Montage terminé !', 'Ton fichier MP4 est prêt à être téléchargé.');
   } catch (error) {
     showError(error?.message || 'Une erreur inconnue est survenue.');
   } finally {
-    start.disabled = false;
     ffmpeg.off('log', onLog);
+    ffmpeg.off('progress', onProgress);
+    try { await ffmpeg.deleteFile(inputName); } catch {}
+    try { await ffmpeg.deleteFile(outputName); } catch {}
+    start.disabled = !selectedFile || selectedFile.size > 150 * 1024 * 1024;
   }
 }
 start.addEventListener('click', runMontage);
