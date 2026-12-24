@@ -136,3 +136,27 @@ function renderAssets(){const box=$('asset-list');box.replaceChildren();if(!asse
 $('asset-files').onchange=e=>{addAssets(e.target.files);e.target.value='';};
 $('asset-folder').onchange=e=>{addAssets(e.target.files);$('asset-list').dataset.folder=(e.target.files?.[0]?.webkitRelativePath||'').split('/')[0]||'Dossier sélectionné';e.target.value='';};
 $('prepare-brief').onclick=()=>{const prompt=$('ai-prompt').value.trim();if(!prompt){$('ai-prompt').focus();return;}const media=clips.length+' vidéo(s) principale(s), '+assets.length+' ressource(s) supplémentaire(s)';const lines=['BRIEF MONTAGE AI','Style : '+$('ai-style').value,'Demande : '+prompt,'Médias du projet : '+media,'Ressources : '+assets.map(a=>a.file.name).join(', '),'Note : brief préparé localement. Aucun modèle IA externe n’est encore connecté.'];const box=$('brief-result');box.textContent=lines.join('\\n');box.classList.remove('hidden');const blob=new Blob([lines.join('\\n')],{type:'text/plain'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='brief-montage-ai.txt';a.textContent='Télécharger le brief';a.className='brief-download';box.append(document.createElement('br'),a);};
+
+
+// --- Connexion Gemini à clé personnelle, limitée à la session ---
+let geminiSessionKey='';
+$('save-gemini').onclick=()=>{geminiSessionKey=$('gemini-key').value.trim();$('save-gemini').textContent=geminiSessionKey?'Clé prête pour cet onglet ✓':'Colle d’abord ta clé API';};
+$('ask-gemini').onclick=async()=>{
+ const key=geminiSessionKey||$('gemini-key').value.trim(),prompt=$('ai-prompt').value.trim(),button=$('ask-gemini'),box=$('brief-result');
+ if(!key){box.textContent='Ajoute d’abord ta clé API Gemini. Tu peux en créer une gratuitement dans Google AI Studio sans activer la facturation.';box.classList.remove('hidden');return;}
+ if(!prompt){$('ai-prompt').focus();return;}
+ geminiSessionKey=key;button.disabled=true;button.textContent='Gemini prépare ton plan…';box.textContent='Connexion à Gemini…';box.classList.remove('hidden');
+ const media=clips.map((c,i)=>({ordre:i+1,nom:c.file.name,duree_secondes:Number((c.out-c.in).toFixed(1)),debut:Number(c.in.toFixed(1)),fin:Number(c.out.toFixed(1))}));
+ const resources=assets.map(a=>({nom:a.file.name,type:a.file.type,taille_mo:Number((a.file.size/1048576).toFixed(1))}));
+ const instruction='Tu es un assistant de montage vidéo. Réponds en français, avec un plan concret, séquencé et réalisable dans un éditeur multipiste. Ne prétends pas avoir modifié les fichiers. Propose un ordre de clips, des coupes, des titres, des idées de bruitages/musique, des transitions simples et une durée cible. Distingue clairement les ressources déjà importées des ressources à trouver. Signale les éléments qui nécessitent encore une fonction non disponible.\\n\\nStyle choisi : '+$('ai-style').value+'\\nDemande : '+prompt+'\\nClips : '+JSON.stringify(media)+'\\nRessources complémentaires : '+JSON.stringify(resources)+'\\nRéponds avec des titres et une liste numérotée.';
+ try{
+  const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:instruction}]}],generationConfig:{temperature:0.7,maxOutputTokens:1800}})});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data?.error?.message||('Erreur API '+response.status+'. Vérifie la clé et le quota gratuit.'));
+  const answer=(data.candidates||[]).flatMap(c=>c.content?.parts||[]).map(p=>p.text||'').join('\\n').trim();
+  if(!answer)throw new Error('Gemini n’a pas renvoyé de plan. Réessaie plus tard.');
+  box.textContent=answer;
+  const save=document.createElement('button');save.className='mini-button';save.textContent='Télécharger le plan';save.onclick=()=>{const blob=new Blob([answer],{type:'text/plain;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='plan-montage-gemini.txt';a.click();URL.revokeObjectURL(url);};box.append(document.createElement('br'),save);
+ }catch(e){box.textContent='Connexion impossible : '+e.message+'\\n\\nAucun paiement ne sera déclenché. Si le quota gratuit est épuisé, attends son renouvellement ou utilise le brief local.';}
+ finally{button.disabled=false;button.textContent='✦ Demander à Gemini de préparer un plan de montage';}
+};
