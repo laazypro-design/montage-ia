@@ -126,3 +126,13 @@ $('save-project').onclick=()=>{const data={version:1,clips:clips.map(c=>({name:c
 $('video-track').addEventListener('dragover',e=>e.preventDefault());
 $('video-track').addEventListener('drop',e=>{e.preventDefault();const from=Number(e.dataTransfer.getData('text/plain'));if(Number.isInteger(from)&&clips[from]){const moved=clips.splice(from,1)[0];clips.push(moved);selectedClip=clips.length-1;renderLists();selectClip(selectedClip);}});
 if(clips.length)selectClip(0);else renderStudio();
+
+
+// --- Espace de commande Montage IA et bibliothèque de ressources ---
+$('open-ai').onclick=()=>{$('ai-workspace').classList.remove('hidden');$('ai-workspace').scrollIntoView({behavior:'smooth',block:'start'});};
+$('close-ai').onclick=()=>$('ai-workspace').classList.add('hidden');
+function addAssets(fileList){for(const file of [...fileList]){if(assets.some(a=>a.file.name===file.name&&a.file.size===file.size))continue;assets.push({file,url:URL.createObjectURL(file)});}renderAssets();}
+function renderAssets(){const box=$('asset-list');box.replaceChildren();if(!assets.length){box.textContent='Aucun média supplémentaire importé.';return;}assets.forEach((a,i)=>{const row=document.createElement('div');row.className='asset-row';const info=document.createElement('span');info.textContent=(a.file.type.startsWith('audio/')?'♫ ':a.file.type.startsWith('image/')?'▧ ':'▶ ')+a.file.name+' · '+(a.file.size/1048576).toFixed(1)+' Mo';const del=document.createElement('button');del.className='mini-button';del.textContent='Retirer';del.onclick=()=>{URL.revokeObjectURL(a.url);assets.splice(i,1);renderAssets();};row.append(info,del);box.append(row);});}
+$('asset-files').onchange=e=>{addAssets(e.target.files);e.target.value='';};
+$('asset-folder').onchange=e=>{addAssets(e.target.files);$('asset-list').dataset.folder=(e.target.files?.[0]?.webkitRelativePath||'').split('/')[0]||'Dossier sélectionné';e.target.value='';};
+$('prepare-brief').onclick=()=>{const prompt=$('ai-prompt').value.trim();if(!prompt){$('ai-prompt').focus();return;}const media=clips.length+' vidéo(s) principale(s), '+assets.length+' ressource(s) supplémentaire(s)';const lines=['BRIEF MONTAGE AI','Style : '+$('ai-style').value,'Demande : '+prompt,'Médias du projet : '+media,'Ressources : '+assets.map(a=>a.file.name).join(', '),'Note : brief préparé localement. Aucun modèle IA externe n’est encore connecté.'];const box=$('brief-result');box.textContent=lines.join('\\n');box.classList.remove('hidden');const blob=new Blob([lines.join('\\n')],{type:'text/plain'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='brief-montage-ai.txt';a.textContent='Télécharger le brief';a.className='brief-download';box.append(document.createElement('br'),a);};
