@@ -74,3 +74,53 @@ async function render(){
  finally{ffmpeg.off('log',onLog);ffmpeg.off('progress',onProgress);for(const n of names){try{await ffmpeg.deleteFile(n);}catch{}}try{await ffmpeg.deleteFile(outName);}catch{}busy=false;buttons();}
 }
 $('start').addEventListener('click',render);buttons();
+
+// --- Interface studio multipiste : prévisualisation, sélection et propriétés ---
+let selectedClip=0, titleItem=null, selectedKind='clip', timelineZoom=8;
+const monitor=$('monitor'), overlay=$('title-overlay');
+const originalRenderLists=renderLists;
+renderLists=function(){originalRenderLists();renderStudio();};
+function fmtTime(v){v=Math.max(0,Number(v)||0);return String(Math.floor(v/60)).padStart(2,'0')+':'+String(Math.floor(v%60)).padStart(2,'0');}
+function renderStudio(){
+ const count=$('clip-count');if(count)count.textContent=clips.length+' média(s)';
+ const lane=$('video-track');lane.replaceChildren();
+ if(!clips.length){lane.innerHTML='<div class="track-empty">Dépose les clips ici</div>';monitor.removeAttribute('src');$('monitor-empty').classList.remove('hidden');$('preview-label').textContent='Aucun clip sélectionné';}
+ clips.forEach((c,i)=>{
+  const b=document.createElement('button');b.className='timeline-clip'+(selectedKind==='clip'&&selectedClip===i?' selected':'');b.textContent=c.file.name;b.style.width=Math.max(64,(c.out-c.in)*timelineZoom)+'px';b.draggable=true;b.title=c.file.name+' · '+fmtTime(c.out-c.in);
+  b.onclick=()=>selectClip(i);b.ondragstart=e=>{e.dataTransfer.setData('text/plain',String(i));};b.ondragover=e=>e.preventDefault();b.ondrop=e=>{e.preventDefault();const from=Number(e.dataTransfer.getData('text/plain'));if(Number.isInteger(from)&&from!==i&&clips[from]){const moved=clips.splice(from,1)[0];clips.splice(i,0,moved);selectedClip=i;selectedKind='clip';renderLists();}};
+  lane.append(b);
+ });
+ const titleLane=$('title-track');titleLane.replaceChildren();
+ if(titleItem){const t=document.createElement('button');t.className='timeline-clip title-clip'+(selectedKind==='title'?' selected':'');t.textContent='T · '+(titleItem.text||'Titre');t.style.width=Math.max(90,(titleItem.duration||5)*timelineZoom)+'px';t.onclick=()=>selectTitle();titleLane.append(t);}else titleLane.innerHTML='<div class="track-empty">Clique sur « Ajouter un titre » pour créer un titre</div>';
+ const audio=$('audio-track');audio.innerHTML='<div class="track-empty">Audio des clips vidéo</div>';
+ const duration=clips.reduce((sum,c)=>sum+Math.max(0,c.out-c.in),0);$('timeline-duration').textContent='Durée : '+fmtTime(duration);
+ if(selectedKind==='clip'&&clips[selectedClip])updateClipProperties();else if(selectedKind==='title'&&titleItem)updateTitleProperties();else showEmptyProperties();
+}
+function showEmptyProperties(){$('properties-empty').classList.remove('hidden');$('clip-properties').classList.add('hidden');$('title-properties').classList.add('hidden');$('selection-label').textContent='Aucune sélection';}
+function selectClip(i){if(!clips[i])return;selectedClip=i;selectedKind='clip';const c=clips[i];monitor.src=c.url;monitor.currentTime=Math.min(c.in,Math.max(0,c.duration-.05));monitor.playbackRate=Number(c.speed||1);$('monitor-empty').classList.add('hidden');$('preview-label').textContent=c.file.name;$('selection-label').textContent='Clip vidéo';$('properties-empty').classList.add('hidden');$('title-properties').classList.add('hidden');$('clip-properties').classList.remove('hidden');updateClipProperties();renderStudio();}
+function updateClipProperties(){const c=clips[selectedClip];if(!c)return;$('prop-name').value=c.file.name;$('prop-in').value=c.in.toFixed(1);$('prop-out').value=c.out.toFixed(1);$('prop-volume').value=c.volume??100;$('volume-value').textContent=($('prop-volume').value)+'%';$('prop-speed').value=String(c.speed||1);}
+function selectTitle(){selectedKind='title';$('selection-label').textContent='Titre graphique';$('properties-empty').classList.add('hidden');$('clip-properties').classList.add('hidden');$('title-properties').classList.remove('hidden');updateTitleProperties();renderStudio();}
+function updateTitleProperties(){if(!titleItem)return;$('title-text').value=titleItem.text;$('title-size').value=titleItem.size;$('title-color').value=titleItem.color;$('title-position').value=titleItem.position;overlay.textContent=titleItem.text;overlay.style.fontSize=titleItem.size+'px';overlay.style.color=titleItem.color;overlay.classList.remove('hidden','top','bottom');if(titleItem.position!=='center')overlay.classList.add(titleItem.position);}
+function showTitle(){if(!titleItem){overlay.classList.add('hidden');return;}overlay.textContent=titleItem.text;overlay.style.fontSize=titleItem.size+'px';overlay.style.color=titleItem.color;overlay.classList.remove('hidden','top','bottom');if(titleItem.position!=='center')overlay.classList.add(titleItem.position);}
+$('prop-in').addEventListener('change',()=>{const c=clips[selectedClip];if(!c)return;c.in=Math.max(0,Math.min(c.duration,Number($('prop-in').value)||0));if(c.out<=c.in)c.out=Math.min(c.duration,c.in+.1);renderLists();selectClip(selectedClip);});
+$('prop-out').addEventListener('change',()=>{const c=clips[selectedClip];if(!c)return;c.out=Math.max(c.in+.1,Math.min(c.duration,Number($('prop-out').value)||c.duration));renderLists();selectClip(selectedClip);});
+$('prop-volume').addEventListener('input',()=>{const c=clips[selectedClip];if(c)c.volume=Number($('prop-volume').value);$('volume-value').textContent=$('prop-volume').value+'%';});
+$('prop-speed').addEventListener('change',()=>{const c=clips[selectedClip];if(c){c.speed=Number($('prop-speed').value);monitor.playbackRate=c.speed;}});
+$('remove-selected').onclick=()=>{const c=clips[selectedClip];if(!c)return;URL.revokeObjectURL(c.url);clips.splice(selectedClip,1);selectedClip=Math.max(0,selectedClip-1);selectedKind='clip';renderLists();if(clips.length)selectClip(selectedClip);};
+$('add-title').onclick=()=>{titleItem={text:'Ton titre',size:38,color:'#ffffff',position:'center',duration:5};showTitle();selectTitle();};
+$('title-text').addEventListener('input',()=>{if(titleItem){titleItem.text=$('title-text').value;showTitle();renderStudio();}});
+$('title-size').addEventListener('input',()=>{if(titleItem){titleItem.size=Number($('title-size').value);showTitle();}});
+$('title-color').addEventListener('input',()=>{if(titleItem){titleItem.color=$('title-color').value;showTitle();}});
+$('title-position').addEventListener('change',()=>{if(titleItem){titleItem.position=$('title-position').value;showTitle();}});
+$('remove-title').onclick=()=>{titleItem=null;overlay.classList.add('hidden');selectedKind='clip';if(clips.length)selectClip(selectedClip);else showEmptyProperties();renderStudio();};
+$('play-selected').onclick=()=>{if(!monitor.src&&clips.length)selectClip(0);if(monitor.paused)monitor.play().catch(()=>{});else monitor.pause();};
+$('monitor').addEventListener('timeupdate',()=>{const c=clips[selectedClip];$('monitor-time').textContent=fmtTime(monitor.currentTime)+' / '+fmtTime(c?.duration||0);});
+$('add-media-top').onclick=()=>input.click();
+$('export-top').onclick=()=>$('start').click();
+$('zoom-in').onclick=()=>{timelineZoom=Math.min(24,timelineZoom+2);$('zoom-value').textContent=Math.round(timelineZoom/8*100)+'%';renderStudio();};
+$('zoom-out').onclick=()=>{timelineZoom=Math.max(3,timelineZoom-2);$('zoom-value').textContent=Math.round(timelineZoom/8*100)+'%';renderStudio();};
+$('fit-monitor').onclick=()=>{monitor.style.objectFit=monitor.style.objectFit==='contain'?'cover':'contain';};
+$('save-project').onclick=()=>{const data={version:1,clips:clips.map(c=>({name:c.file.name,in:c.in,out:c.out,speed:c.speed||1,volume:c.volume??100})),title:titleItem};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='montage-ai-projet.json';a.click();URL.revokeObjectURL(url);$('project-status').textContent='· paramètres téléchargés';};
+$('video-track').addEventListener('dragover',e=>e.preventDefault());
+$('video-track').addEventListener('drop',e=>{e.preventDefault();const from=Number(e.dataTransfer.getData('text/plain'));if(Number.isInteger(from)&&clips[from]){const moved=clips.splice(from,1)[0];clips.push(moved);selectedClip=clips.length-1;renderLists();selectClip(selectedClip);}});
+if(clips.length)selectClip(0);else renderStudio();
