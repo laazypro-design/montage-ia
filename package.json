@@ -4,7 +4,8 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "build": "node scripts/copy-ffmpeg-core.mjs && vite build"
+    "build": "node scripts/copy-ffmpeg-core.mjs && vite build",
+    "test": "node --test"
   },
   "dependencies": {
     "@ffmpeg/core": "0.13.0",
