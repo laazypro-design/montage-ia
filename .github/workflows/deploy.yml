@@ -30,6 +30,8 @@ jobs:
       - name: Installer les dépendances
         run: npm install
 
+      - name: Exécuter les tests unitaires
+        run: npm test
       - name: Construire le site
         run: npm run build
 
