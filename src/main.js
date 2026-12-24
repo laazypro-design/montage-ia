@@ -5,7 +5,7 @@ import { parseSilences, makeActiveSegments } from './timeline.js';
 const $ = id => document.getElementById(id);
 const input = $('video-file'); let ffmpeg = new FFmpeg();
 let clips = [], assets = [], outputUrl = null, ffmpegReady = false, busy = false;
-function execTimed(args,label,timeoutMs=480000){return Promise.race([ffmpeg.exec(args),new Promise((_,reject)=>setTimeout(()=>reject(new Error(label+' : délai dépassé. Le moteur a été réinitialisé ; réessaie avec des clips plus courts ou en 480p.')),timeoutMs))]).catch(e=>{if(String(e.message).includes('délai dépassé')){try{ffmpeg.terminate();}catch{}ffmpeg=new FFmpeg();ffmpegReady=false;}throw e;});}
+async function execTimed(args,label,timeoutMs=480000){let timer;try{return await Promise.race([ffmpeg.exec(args),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(label+' : délai dépassé. Le moteur a été réinitialisé ; réessaie avec des clips plus courts ou en 480p.')),timeoutMs);})]);}catch(e){if(String(e.message).includes('délai dépassé')){try{ffmpeg.terminate();}catch{}ffmpeg=new FFmpeg();ffmpegReady=false;}throw e;}finally{clearTimeout(timer);}}
 function error(message){$('error').textContent=message;$('error').classList.remove('hidden');}
 function progress(p,t,d){p=Math.max(0,Math.min(100,Number.isFinite(p)?p:0));$('progress-wrap').classList.remove('hidden');$('progress-bar').style.width=p+'%';$('progress-percent').textContent=Math.round(p)+'%';$('progress-title').textContent=t;$('progress-detail').textContent=d;}
 function time(s){return Number.isFinite(s)?Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0'):'—';}
