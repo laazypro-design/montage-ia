@@ -1,83 +1,27 @@
 <!doctype html>
-<html lang="fr">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#111522" />
-    <meta name="description" content="MONTAGE AI — montage vidéo dans ton navigateur." />
-    <title>MONTAGE AI</title>
-  </head>
-  <body>
-    <div id="app">
-      <header class="topbar">
-        <div class="brand"><span class="brand-mark">M</span><div><b>MONTAGE AI</b><small>STUDIO VIDÉO · ÉTAPE 1</small></div></div>
-        <span class="local-pill"><i></i> TRAITEMENT LOCAL</span>
-      </header>
-      <main>
-        <section class="intro">
-          <div class="eyebrow">TON STUDIO DE MONTAGE PERSONNEL</div>
-          <h1>Transforme tes rushs<br/><span>en vidéo prête à publier.</span></h1>
-          <p>Importe une vidéo, retire les silences et exporte en MP4. Tout le traitement reste dans ton navigateur : tes rushs ne sont pas envoyés sur GitHub.</p>
-        </section>
-
-        <section class="workspace">
-          <div class="section-head"><div><span class="step">01</span><h2>Importer tes rushs</h2></div><span class="muted">MP4 · MOV · WEBM · MKV</span></div>
-          <label class="dropzone" id="dropzone" for="video-file">
-            <div class="upload-icon">↑</div>
-            <b>Dépose ta vidéo ici</b>
-            <span>ou clique pour choisir un fichier sur ton Chromebook</span>
-            <small>Conseil pour Chromebook 4 Go : commence avec une vidéo courte en 720p, idéalement moins de 100 Mo.</small>
-            <input id="video-file" type="file" accept="video/mp4,video/quicktime,video/webm,video/x-matroska,.mkv,.mov,.mp4,.webm" />
-          </label>
-          <div id="file-summary" class="file-summary hidden"></div>
-        </section>
-
-        <section class="workspace">
-          <div class="section-head"><div><span class="step">02</span><h2>Réglages du montage</h2></div></div>
-          <div class="settings-grid">
-            <label>Format de sortie
-              <select id="ratio">
-                <option value="16:9">16:9 · YouTube</option>
-                <option value="9:16">9:16 · Shorts / Reels / TikTok</option>
-                <option value="original">Conserver le format d'origine</option>
-              </select>
-            </label>
-            <label>Sensibilité des silences
-              <select id="threshold">
-                <option value="-30">Douce · coupe moins</option>
-                <option value="-35" selected>Équilibrée · -35 dB</option>
-                <option value="-40">Forte · coupe davantage</option>
-                <option value="-45">Très forte · -45 dB</option>
-              </select>
-            </label>
-            <label>Silence minimum
-              <select id="silence-duration">
-                <option value="0.5">0,5 seconde</option>
-                <option value="0.8" selected>0,8 seconde</option>
-                <option value="1">1 seconde</option>
-                <option value="1.5">1,5 seconde</option>
-              </select>
-            </label>
-          </div>
-          <div class="privacy-note"><b>🔒 Confidentialité :</b> le fichier est traité dans la mémoire de ton navigateur. Il n'est pas téléversé dans ton dépôt GitHub ni sur un serveur MONTAGE AI.</div>
-          <button id="start" class="primary" disabled>Lancer le montage automatique <span>→</span></button>
-          <div id="progress-wrap" class="progress-wrap hidden">
-            <div class="progress-top"><b id="progress-title">Préparation…</b><span id="progress-percent">0%</span></div>
-            <div class="progress-track"><div id="progress-bar"></div></div>
-            <p id="progress-detail" class="muted">Le premier chargement de FFmpeg peut prendre un moment (environ 30 Mo).</p>
-          </div>
-          <div id="error" class="error hidden"></div>
-        </section>
-
-        <section id="result" class="workspace hidden">
-          <div class="section-head"><div><span class="step">03</span><h2>Ton export est prêt</h2></div><span class="success">TERMINÉ</span></div>
-          <video id="preview" controls playsinline></video>
-          <div id="stats" class="stats"></div>
-          <a id="download" class="primary download" download="montage-ai.mp4">Télécharger le MP4 <span>↓</span></a>
-        </section>
-        <footer><span>MONTAGE AI · VERSION 0.1</span><span>Gratuit · Sans compte · Traitement local</span></footer>
-      </main>
-    </div>
-    <script type="module" src="/src/main.js"></script>
-  </body>
-</html>
+<html lang="fr"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="theme-color" content="#111522"/><meta name="description" content="MONTAGE AI — studio de montage vidéo gratuit."/><title>MONTAGE AI — Studio</title></head>
+<body><div id="app">
+<header class="topbar"><div class="brand"><span class="brand-mark">M</span><div><b>MONTAGE AI</b><small>STUDIO DE MONTAGE</small></div></div><span class="local-pill"><i></i> MONTAGE LOCAL</span></header>
+<main><section class="intro"><div class="eyebrow">TON ESPACE DE CRÉATION</div><h1>Monte tes vidéos.<br/><span>À ta façon.</span></h1><p>Assemble plusieurs clips, ajuste chaque extrait, règle le rendu et exporte ton montage. Tes fichiers restent sur ton appareil.</p></section>
+<section class="workspace"><div class="section-head"><div><span class="step">01</span><h2>Bibliothèque média</h2></div><span id="clip-count" class="muted">0 clip</span></div>
+<label class="dropzone" id="dropzone" for="video-file"><div class="upload-icon">＋</div><b>Ajouter des vidéos</b><span>Choisis plusieurs fichiers ou dépose-les ici</span><small>MP4, MOV, WEBM, MKV · Ajoute autant de clips que nécessaire. La mémoire disponible dépend de ton Chromebook.</small><input id="video-file" type="file" multiple accept="video/mp4,video/quicktime,video/webm,video/x-matroska,.mkv,.mov,.mp4,.webm"/></label>
+<div id="file-list" class="clip-list"></div><div id="error" class="error hidden"></div></section>
+<section class="workspace"><div class="section-head"><div><span class="step">02</span><h2>Éditeur manuel</h2></div><span class="muted">Ordre de lecture · points d'entrée/sortie</span></div>
+<p class="editor-help">Modifie les points d'entrée et de sortie de chaque clip, change leur ordre ou retire un élément. Le montage final suivra cette liste.</p><div id="editor-list" class="editor-list"><div class="empty-editor">Ajoute des vidéos pour commencer à construire ta timeline.</div></div>
+</section>
+<section class="workspace"><div class="section-head"><div><span class="step">03</span><h2>Paramètres d'export</h2></div></div>
+<div class="settings-grid">
+<label>Format<select id="ratio"><option value="16:9">16:9 · YouTube</option><option value="9:16">9:16 · Shorts / Reels</option><option value="1:1">1:1 · Carré</option><option value="original">Original</option></select></label>
+<label>Résolution<select id="resolution"><option value="720" selected>HD · 720p (conseillé)</option><option value="1080">Full HD · 1080p</option><option value="480">SD · 480p</option></select></label>
+<label>Qualité vidéo<select id="quality"><option value="23">Haute · meilleure qualité</option><option value="28" selected>Équilibrée · fichier léger</option><option value="32">Économique · fichier réduit</option></select></label>
+<label>Détection des silences<select id="silence-mode"><option value="off">Désactivée · montage manuel</option><option value="on" selected>Activée · retirer les pauses</option></select></label>
+<label>Sensibilité audio<select id="threshold"><option value="-30">Douce · -30 dB</option><option value="-35" selected>Équilibrée · -35 dB</option><option value="-40">Forte · -40 dB</option><option value="-45">Très forte · -45 dB</option></select></label>
+<label>Pause minimum<select id="silence-duration"><option value="0.5">0,5 seconde</option><option value="0.8" selected>0,8 seconde</option><option value="1">1 seconde</option><option value="1.5">1,5 seconde</option></select></label>
+<label>Images par seconde<select id="fps"><option value="original" selected>Conserver la source</option><option value="24">24 FPS</option><option value="25">25 FPS</option><option value="30">30 FPS</option><option value="60">60 FPS</option></select></label>
+<label>Débit audio<select id="audio-bitrate"><option value="96k">96 kb/s · léger</option><option value="128k" selected>128 kb/s · standard</option><option value="192k">192 kb/s · élevé</option></select></label>
+</div><div class="privacy-note"><b>🔒 Traitement local :</b> les vidéos sont traitées dans ton navigateur, sans envoi à un serveur. Le rendu peut être lent ou limité par les 4 Go de RAM du Chromebook ; commence avec des clips courts.</div>
+<button id="start" class="primary" disabled>Générer le montage <span>→</span></button>
+<div id="progress-wrap" class="progress-wrap hidden"><div class="progress-top"><b id="progress-title">Préparation…</b><span id="progress-percent">0%</span></div><div class="progress-track"><div id="progress-bar"></div></div><p id="progress-detail" class="muted">Garde cet onglet ouvert pendant le rendu.</p></div>
+</section>
+<section id="result" class="workspace hidden"><div class="section-head"><div><span class="step">04</span><h2>Aperçu du montage</h2></div><span class="success">EXPORT PRÊT</span></div><video id="preview" controls playsinline></video><div id="stats" class="stats"></div><a id="download" class="primary download" download="montage-ai.mp4">Télécharger le MP4 <span>↓</span></a></section>
+<footer><span>MONTAGE AI · STUDIO V1</span><span>Gratuit · Sans compte · Traitement local</span></footer></main></div><script type="module" src="/src/main.js"></script></body></html>
