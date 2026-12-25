@@ -163,10 +163,38 @@ export default {
       const system = 'Tu es un monteur vidéo expert en vidéos YouTube de divertissement. Réponds uniquement par un objet JSON valide, sans markdown, conforme à ce schéma : {"title":"...","target_duration_seconds":60,"cuts":[{"clip_index":0,"source_in":0,"source_out":5,"reason":"...","camera":"main|reaction|detail"}],"titles":[{"at":0,"duration":3,"text":"...","style":"bold|subtitle|meme"}],"zooms":[{"at":2,"duration":1.2,"strength":1.25,"reason":"..."}],"audio":[{"type":"music|sfx|voiceover","at":0,"duration":10,"description":"...","volume":0.25}],"notes":["..."]}. Respecte strictement les durées des clips. Les temps source_in/source_out sont des secondes dans le clip original. Ne fabrique jamais de paroles ni de timecodes de dialogue. Exploite les segments de transcription et observations visuelles fournis. Cherche les blagues, punchlines, réactions visibles, surprises, moments gênants, tensions, retournements et respirations utiles. Préserve le contexte des conversations et évite les coupes qui rendent une phrase incompréhensible. Les observations visuelles sont des échantillons, pas une analyse continue. Si aucune transcription ou observation n’est fournie, ne prétends pas en disposer. Les effets audio sont des suggestions si les ressources ne sont pas importées. Produis un plan cohérent et concret, pas une liste arbitraire de coupes.';
       const user = JSON.stringify({style:String(body.style||"Divertissement YouTube").slice(0,100),request:prompt,clips:body.clips,resources:Array.isArray(body.resources)?body.resources.slice(0,80):[],transcript:Array.isArray(body.transcript)?body.transcript.slice(0,500):[],visual_findings:Array.isArray(body.visual_findings)?body.visual_findings.slice(0,120):[]});
       try {
-        const result = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {messages:[{role:"system",content:system},{role:"user",content:user}],max_tokens:3500,temperature:0.35});
-        let answer = result?.response || result?.choices?.[0]?.message?.content || "";
-        answer = String(answer).replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,"").trim();
-        const plan = JSON.parse(answer);
+        const result = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+          messages:[{role:"system",content:system},{role:"user",content:user}],
+          max_tokens:3500,
+          temperature:0.35,
+          response_format:{
+            type:"json_schema",
+            json_schema:{
+              type:"object",
+              properties:{
+                title:{type:"string"},
+                target_duration_seconds:{type:"number"},
+                cuts:{type:"array",items:{type:"object",properties:{clip_index:{type:"integer"},source_in:{type:"number"},source_out:{type:"number"},reason:{type:"string"},camera:{type:"string"}},required:["clip_index","source_in","source_out"]}},
+                titles:{type:"array",items:{type:"object",properties:{at:{type:"number"},duration:{type:"number"},text:{type:"string"},style:{type:"string"}},required:["at","duration","text"]}},
+                zooms:{type:"array",items:{type:"object",properties:{at:{type:"number"},duration:{type:"number"},strength:{type:"number"},reason:{type:"string"}},required:["at","duration","strength"]}},
+                audio:{type:"array",items:{type:"object",properties:{type:{type:"string"},at:{type:"number"},duration:{type:"number"},description:{type:"string"},volume:{type:"number"}},required:["at","duration"]}},
+                notes:{type:"array",items:{type:"string"}}
+              },
+              required:["cuts","titles","zooms","audio"]
+            }
+          }
+        });
+        // JSON Mode Cloudflare renvoie souvent un objet directement dans result.response,
+        // et non une chaîne JSON. Ne jamais convertir cet objet en "[object Object]".
+        let rawPlan = result?.response ?? result?.result?.response ?? result?.choices?.[0]?.message?.content ?? result?.output_text ?? "";
+        let plan;
+        if (rawPlan && typeof rawPlan === "object" && !Array.isArray(rawPlan)) {
+          plan = rawPlan;
+        } else {
+          let answer = String(rawPlan || "").replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,"").trim();
+          if (!answer) throw new Error("Le modèle a renvoyé une réponse vide.");
+          plan = JSON.parse(answer);
+        }
         if (!plan || !Array.isArray(plan.cuts) || !Array.isArray(plan.titles) || !Array.isArray(plan.zooms) || !Array.isArray(plan.audio)) return fail("Le modèle a renvoyé un plan incomplet. Réessaie.", 502, origin);
         return json({ok:true,model:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",plan},200,origin);
       } catch (e) {
