@@ -208,6 +208,32 @@ $('vision-analyze').onclick=async()=>{
  catch(e){box.textContent='Analyse visuelle : '+e.message+'\\nVérifie que la dernière version de cloudflare/worker.js est bien déployée et que le binding AI est actif.';}
  finally{button.disabled=false;button.textContent='Analyser l’image avec Moondream';}
 };
+async function captureVideoFrame(file,timeSeconds){
+ const url=URL.createObjectURL(file);const video=document.createElement('video');
+ try{video.preload='metadata';video.muted=true;video.src=url;await new Promise((resolve,reject)=>{video.onloadedmetadata=resolve;video.onerror=()=>reject(new Error('Vidéo illisible : '+file.name));});
+ const target=Math.max(0,Math.min(video.duration-.1,timeSeconds));video.currentTime=target;
+ await new Promise((resolve,reject)=>{video.onseeked=resolve;video.onerror=()=>reject(new Error('Impossible d’extraire une image : '+file.name));});
+ const canvas=document.createElement('canvas');const scale=Math.min(1,1280/video.videoWidth,720/video.videoHeight);canvas.width=Math.max(1,Math.round(video.videoWidth*scale));canvas.height=Math.max(1,Math.round(video.videoHeight*scale));canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
+ return await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.78));
+ }finally{video.removeAttribute('src');video.load();URL.revokeObjectURL(url);}
+}
+$('vision-video-analyze').onclick=async()=>{
+ getWorkerBase();const button=$('vision-video-analyze'),box=$('vision-video-result');
+ if(!clips.length){box.textContent='Ajoute au moins une vidéo à la timeline.';box.classList.remove('hidden');return;}
+ button.disabled=true;box.classList.remove('hidden');const findings=[];
+ try{
+  for(let i=0;i<clips.length;i++){
+   const clip=clips[i];box.textContent='Analyse visuelle du clip '+(i+1)+'/'+clips.length+' : '+clip.file.name+'\\nExtraction d’une image au milieu de la vidéo…';
+   const frame=await captureVideoFrame(clip.file,clip.duration/2);if(!frame)throw new Error('Impossible de créer une image pour '+clip.file.name);
+   const form=new FormData();form.append('file',frame,'frame-'+i+'.jpg');form.append('question',$('vision-question').value.trim()||'Décris précisément cette scène pour aider à sélectionner les meilleurs moments du montage.');
+   const response=await fetch(workerBase+'/vision/analyze',{method:'POST',body:form});const data=await readWorkerResponse(response);
+   findings.push((i+1)+'. '+clip.file.name+'\\n'+data.answer);
+   box.textContent=findings.join('\\n\\n')+'\\n\\nProgression : '+(i+1)+'/'+clips.length;
+  }
+  box.textContent='ANALYSE VISUELLE DES CLIPS\\n\\n'+findings.join('\\n\\n')+'\\n\\nAttention : une image centrale par clip, ce n’est pas encore une détection automatique de chaque scène.';
+ }catch(e){box.textContent='Analyse interrompue : '+e.message+'\\nLes résultats déjà obtenus sont conservés. Vérifie le déploiement du Worker Moondream et le quota Workers AI.';}
+ finally{button.disabled=false;}
+};
 function renderAssets(){refreshVisionImages();const box=$('asset-list');box.replaceChildren();if(!assets.length){box.textContent='Aucun média supplémentaire importé.';return;}assets.forEach((a,i)=>{const row=document.createElement('div');row.className='asset-row';const info=document.createElement('span');info.textContent=(a.file.type.startsWith('audio/')?'♫ ':a.file.type.startsWith('image/')?'▧ ':'▶ ')+a.file.name+' · '+(a.file.size/1048576).toFixed(1)+' Mo';const del=document.createElement('button');del.className='mini-button';del.textContent='Retirer';del.onclick=()=>{URL.revokeObjectURL(a.url);audioItems.forEach(item=>{if(item.assetIndex===i)item.assetIndex=-1;else if(item.assetIndex>i)item.assetIndex--;});assets.splice(i,1);renderAssets();renderStudio();};row.append(info,del);box.append(row);});}
 $('asset-files').onchange=e=>{const before=assets.length;addAssets(e.target.files);if(addAudioAfterImport){addAudioAfterImport=false;const added=assets.map((a,i)=>({a,i})).filter(x=>x.i>=before&&x.a.file.type.startsWith('audio/'));if(added.length)added.forEach(x=>createAudioTrack(x.i));else{$('worker-status').textContent='Aucun fichier audio sélectionné.';}}e.target.value='';};
 $('asset-folder').onchange=e=>{addAssets(e.target.files);$('asset-list').dataset.folder=(e.target.files?.[0]?.webkitRelativePath||'').split('/')[0]||'Dossier sélectionné';e.target.value='';};
