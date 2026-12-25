@@ -32,7 +32,8 @@ export default {
     if (url.pathname === "/health" && request.method === "GET") {
       return json({ ok: true, services: {
         elevenlabs: Boolean(env.ELEVENLABS_API_KEY),
-        whisper: Boolean(env.AI)
+        whisper: Boolean(env.AI),
+        vision: Boolean(env.AI)
       } }, 200, origin);
     }
 
