@@ -127,7 +127,8 @@ export default {
       return json({ ok: true, services: {
         elevenlabs: Boolean(env.ELEVENLABS_API_KEY),
         whisper: Boolean(env.AI),
-        vision: Boolean(env.AI),\n        montage_plan: Boolean(env.AI)
+        vision: Boolean(env.AI),
+        montage_plan: Boolean(env.AI)
       } }, 200, origin);
     }
 
