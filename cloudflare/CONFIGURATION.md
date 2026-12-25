@@ -32,3 +32,13 @@ Pour conserver les secrets déjà configurés, ne supprime pas le Worker et ne r
 - ElevenLabs applique ses propres quotas/conditions. Ce Worker ne peut pas garantir que leurs offres restent gratuites.
 - Ne passe pas le compte en Paid et n'ajoute aucun moyen de paiement.
 - Les fichiers audio envoyés à Whisper sont transmis à Cloudflare pour transcription.
+
+
+## Connexion Google (première étape)
+Le Worker prend maintenant en charge le début de l'authentification Google.
+1. Dans Google Cloud → Google Auth Platform → Clients → ton client Web.
+2. Dans **Authorized redirect URIs**, ajoute exactement :
+   `https://montage-ai-api.laazy-pro.workers.dev/auth/google/callback`
+3. Vérifie que le secret `GOOGLE_CLIENT_SECRET` existe dans le Worker.
+4. Déploie le contenu actuel de `cloudflare/worker.js` dans le Worker existant en conservant le binding Workers AI nommé `AI` et les secrets déjà présents (`ELEVENLABS_API_KEY`, `GOOGLE_CLIENT_SECRET`).
+5. La connexion Google est une première session temporaire (24 h) : elle identifie l'utilisateur, mais ne synchronise pas encore les projets entre appareils. La base de données et le partage collaboratif restent à construire.
