@@ -1,6 +1,6 @@
 # Relais IA MONTAGE AI — Cloudflare Workers
 
-Ce Worker protège la clé ElevenLabs côté serveur et utilise Workers AI pour Whisper. Aucune clé Pexels n'est nécessaire.
+Ce Worker protège la clé ElevenLabs côté serveur et utilise Workers AI pour Whisper et l'analyse visuelle Moondream. Aucune clé Gemini ni Pexels n'est nécessaire.
 
 ## 1. Créer le Worker (offre gratuite uniquement)
 1. Ouvre https://dash.cloudflare.com/ puis **Workers & Pages**.
@@ -21,6 +21,10 @@ Le Worker refuse les autres origines et limite les transcriptions à 20 Mo.
 - `GET /health` — état des connexions (sans exposer les clés).
 - `POST /elevenlabs/tts` — JSON `{"text":"...","voice_id":"JBFqnCBsd6RMkjVDRZzb"}`, retourne un MP3.
 - `POST /whisper/transcribe` — multipart/form-data avec le champ `file`, retourne le texte Whisper.
+- `POST /vision/analyze` — multipart/form-data avec `file` (image, 5 Mo max) et `question` facultatif ; retourne une description Moondream 3.1.
+
+## Mettre à jour un Worker déjà existant
+Pour conserver les secrets déjà configurés, ne supprime pas le Worker et ne remplace pas ses paramètres de liaison. Ouvre son éditeur de code, remplace le code par le contenu de `worker.js`, puis déploie. Vérifie que le binding Workers AI nommé `AI` et le secret `ELEVENLABS_API_KEY` sont toujours présents après le déploiement. L'offre Free suffit pour les tests dans la limite de ses quotas.
 
 ## Quotas et sécurité
 - Workers Free limite les requêtes et le CPU ; les limites gratuites s'arrêtent en cas de dépassement.
