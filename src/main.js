@@ -91,7 +91,7 @@ async function render(){
   const titleBase=names.length;
   titleInputs.forEach((t,i)=>{args.push('-loop','1','-t',String(Math.max(.1,total)),'-i',t.name);names.push(t.name);});
   let videoLabel='outv';
-  titleInputs.forEach((t,i)=>{const next='vtitle'+i,at=Math.max(0,Number(t.item.at)||0),end=at+Math.max(.1,Number(t.item.duration)||3),inputIndex=titleBase+i;graph.push('['+videoLabel+']['+inputIndex+':v]overlay=0:0:enable=\\'between(t,'+at.toFixed(3)+','+end.toFixed(3)+')\\'['+next+']');videoLabel=next;});
+  titleInputs.forEach((t,i)=>{const next='vtitle'+i,at=Math.max(0,Number(t.item.at)||0),end=at+Math.max(.1,Number(t.item.duration)||3),inputIndex=titleBase+i;graph.push(`[${videoLabel}][${inputIndex}:v]overlay=0:0:enable='between(t,${at.toFixed(3)},${end.toFixed(3)})'[${next}]`);videoLabel=next;});
   let audioLabel='outa';
   audioInputs.forEach((entry,i)=>{const label='music'+i,at=Math.max(0,Number(entry.item.at)||0),dur=Math.max(.1,Number(entry.item.duration)||total),vol=Math.max(0,Math.min(2,Number(entry.item.volume??.35)));graph.push('['+entry.inputIndex+':a]atrim=duration='+dur.toFixed(3)+',asetpts=PTS-STARTPTS,volume='+vol+',adelay='+Math.round(at*1000)+'|'+Math.round(at*1000)+'['+label+']');});
   if(audioInputs.length){graph.push('[outa]anull[abase0]');const mix=['[abase0]',...audioInputs.map((_,i)=>'[music'+i+']')].join('')+'amix=inputs='+(audioInputs.length+1)+':duration=first:dropout_transition=2[mixed]';graph.push(mix);audioLabel='mixed';}
