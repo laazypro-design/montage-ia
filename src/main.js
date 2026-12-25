@@ -217,21 +217,32 @@ async function captureVideoFrame(file,timeSeconds){
  return await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.78));
  }finally{video.removeAttribute('src');video.load();URL.revokeObjectURL(url);}
 }
+let lastVisionFindings=[];
 $('vision-video-analyze').onclick=async()=>{
  getWorkerBase();const button=$('vision-video-analyze'),box=$('vision-video-result');
  if(!clips.length){box.textContent='Ajoute au moins une vidéo à la timeline.';box.classList.remove('hidden');return;}
- button.disabled=true;box.classList.remove('hidden');const findings=[];
+ button.disabled=true;box.classList.remove('hidden');lastVisionFindings=[];
+ const maxFramesPerClip=6;
+ const totalFrames=clips.reduce((sum,c)=>sum+Math.min(maxFramesPerClip,Math.max(1,Math.ceil((c.out-c.in)/15))),0);
+ let done=0;
  try{
   for(let i=0;i<clips.length;i++){
-   const clip=clips[i];box.textContent='Analyse visuelle du clip '+(i+1)+'/'+clips.length+' : '+clip.file.name+'\\nExtraction d’une image au milieu de la vidéo…';
-   const frame=await captureVideoFrame(clip.file,clip.duration/2);if(!frame)throw new Error('Impossible de créer une image pour '+clip.file.name);
-   const form=new FormData();form.append('file',frame,'frame-'+i+'.jpg');form.append('question',$('vision-question').value.trim()||'Décris précisément cette scène pour aider à sélectionner les meilleurs moments du montage.');
-   const response=await fetch(workerBase+'/vision/analyze',{method:'POST',body:form});const data=await readWorkerResponse(response);
-   findings.push((i+1)+'. '+clip.file.name+'\\n'+data.answer);
-   box.textContent=findings.join('\\n\\n')+'\\n\\nProgression : '+(i+1)+'/'+clips.length;
+   const clip=clips[i],start=Math.max(0,Number(clip.in)||0),end=Math.min(clip.duration,Number(clip.out)||clip.duration),duration=Math.max(.1,end-start);
+   const count=Math.min(maxFramesPerClip,Math.max(1,Math.ceil(duration/15)));
+   for(let f=0;f<count;f++){
+    const sourceTime=start+(count===1?duration/2:(f/(count-1))*duration);
+    box.textContent='Analyse visuelle multi-images · vidéo '+(i+1)+'/'+clips.length+' · image '+(f+1)+'/'+count+'\\n'+clip.file.name+' à '+sourceTime.toFixed(1)+' s\\nProgression : '+done+'/'+totalFrames;
+    const frame=await captureVideoFrame(clip.file,sourceTime);if(!frame)throw new Error('Impossible d’extraire une image de '+clip.file.name);
+    const question=$('vision-question').value.trim()||'Décris les personnes, actions, expressions visibles, changements de scène et indices de réaction. Ne déduis pas les paroles ni les émotions invisibles.';
+    const form=new FormData();form.append('file',frame,'frame-'+i+'-'+f+'.jpg');form.append('question',question);
+    const response=await fetch(workerBase+'/vision/analyze',{method:'POST',body:form});const data=await readWorkerResponse(response);
+    lastVisionFindings.push({clip_index:i,clip_name:clip.file.name,time_seconds:Number(sourceTime.toFixed(2)),visual_description:data.answer});
+    done++;
+    box.textContent=lastVisionFindings.map(x=>'Vidéo '+(x.clip_index+1)+' · '+x.clip_name+' · '+x.time_seconds.toFixed(1)+' s\\n'+x.visual_description).join('\\n\\n')+'\\n\\nProgression : '+done+'/'+totalFrames;
+   }
   }
-  box.textContent='ANALYSE VISUELLE DES CLIPS\\n\\n'+findings.join('\\n\\n')+'\\n\\nAttention : une image centrale par clip, ce n’est pas encore une détection automatique de chaque scène.';
- }catch(e){box.textContent='Analyse interrompue : '+e.message+'\\nLes résultats déjà obtenus sont conservés. Vérifie le déploiement du Worker Moondream et le quota Workers AI.';}
+  box.textContent='ANALYSE VISUELLE TERMINÉE · '+lastVisionFindings.length+' images analysées\\n\\n'+lastVisionFindings.map(x=>'Vidéo '+(x.clip_index+1)+' · '+x.clip_name+' · '+x.time_seconds.toFixed(1)+' s\\n'+x.visual_description).join('\\n\\n')+'\\n\\nCes images échantillonnées donnent des indices visuels, pas une compréhension continue de chaque seconde.';
+ }catch(e){box.textContent='Analyse interrompue : '+e.message+'\\n'+lastVisionFindings.length+' résultat(s) conservé(s). Relance pour terminer; vérifie aussi le quota gratuit Workers AI.';}
  finally{button.disabled=false;}
 };
 function renderAssets(){refreshVisionImages();const box=$('asset-list');box.replaceChildren();if(!assets.length){box.textContent='Aucun média supplémentaire importé.';return;}assets.forEach((a,i)=>{const row=document.createElement('div');row.className='asset-row';const info=document.createElement('span');info.textContent=(a.file.type.startsWith('audio/')?'♫ ':a.file.type.startsWith('image/')?'▧ ':'▶ ')+a.file.name+' · '+(a.file.size/1048576).toFixed(1)+' Mo';const del=document.createElement('button');del.className='mini-button';del.textContent='Retirer';del.onclick=()=>{URL.revokeObjectURL(a.url);audioItems.forEach(item=>{if(item.assetIndex===i)item.assetIndex=-1;else if(item.assetIndex>i)item.assetIndex--;});assets.splice(i,1);renderAssets();renderStudio();};row.append(info,del);box.append(row);});}
@@ -252,7 +263,7 @@ $('ask-gemini').onclick=async()=>{
  geminiSessionKey=key;button.disabled=true;button.textContent='Gemini prépare ton plan…';box.textContent='Connexion à Gemini…';box.classList.remove('hidden');
  const media=clips.map((c,i)=>({ordre:i+1,nom:c.file.name,duree_secondes:Number((c.out-c.in).toFixed(1)),debut:Number(c.in.toFixed(1)),fin:Number(c.out.toFixed(1))}));
  const resources=assets.map(a=>({nom:a.file.name,type:a.file.type,taille_mo:Number((a.file.size/1048576).toFixed(1))}));
- const instruction='Tu es un assistant monteur professionnel. Crée un plan de montage multipiste concret. Réponds UNIQUEMENT avec un objet JSON valide, sans markdown, selon ce schéma : {"title":"...","target_duration_seconds":60,"cuts":[{"clip_index":0,"source_in":0,"source_out":5,"reason":"...","camera":"main|reaction|detail"}],"titles":[{"at":0,"duration":3,"text":"...","style":"bold|subtitle|meme"}],"zooms":[{"at":2,"duration":1.2,"strength":1.25,"reason":"..."}],"audio":[{"type":"music|sfx|voiceover","at":0,"duration":10,"description":"...","volume":0.25}],"notes":["..."]}. Les temps de coupes doivent rester dans la durée des clips. Ne fabrique pas de timecodes de parole : utilise uniquement les segments Whisper fournis. Si aucune transcription n’est fournie, propose des coupes prudentes et indique que l’analyse visuelle des réactions n’est pas disponible. Les effets audio/images sont des suggestions si les ressources ne sont pas importées. Style : '+$('ai-style').value+'\\nDemande : '+prompt+'\\nClips : '+JSON.stringify(media)+'\\nRessources : '+JSON.stringify(resources)+'\\nTranscription horodatée Whisper : '+JSON.stringify(lastTranscriptSegments)+'\\nRetourne un JSON compact.';
+ const instruction='Tu es un assistant monteur professionnel. Crée un plan de montage multipiste concret. Réponds UNIQUEMENT avec un objet JSON valide, sans markdown, selon ce schéma : {"title":"...","target_duration_seconds":60,"cuts":[{"clip_index":0,"source_in":0,"source_out":5,"reason":"...","camera":"main|reaction|detail"}],"titles":[{"at":0,"duration":3,"text":"...","style":"bold|subtitle|meme"}],"zooms":[{"at":2,"duration":1.2,"strength":1.25,"reason":"..."}],"audio":[{"type":"music|sfx|voiceover","at":0,"duration":10,"description":"...","volume":0.25}],"notes":["..."]}. Les temps de coupes doivent rester dans la durée des clips. Ne fabrique pas de timecodes de parole : utilise uniquement les segments Whisper fournis. Si aucune transcription n’est fournie, propose des coupes prudentes et indique que l’analyse visuelle des réactions n’est pas disponible. Les effets audio/images sont des suggestions si les ressources ne sont pas importées. Spécialité : montage YouTube de divertissement. Cherche les blagues, punchlines, réactions visibles, surprises, moments gênants, tensions, retournements et respirations utiles. Préserve le contexte des conversations; évite les coupes qui rendent une phrase incompréhensible. Utilise les observations visuelles uniquement comme indices et associe-les aux segments Whisper les plus proches dans le temps. N'invente jamais de timecodes ni de paroles. Style : '+$('ai-style').value+'\\nDemande : '+prompt+'\\nClips : '+JSON.stringify(media)+'\\nRessources : '+JSON.stringify(resources)+'\\nTranscription horodatée Whisper : '+JSON.stringify(lastTranscriptSegments)+'\\nObservations visuelles horodatées Moondream : '+JSON.stringify(lastVisionFindings)+'\\nSi aucune observation visuelle n’est fournie, ne prétends pas avoir vu les vidéos. Retourne un JSON compact.';
  try{
   const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:instruction}]}],generationConfig:{temperature:0.7,maxOutputTokens:1800}})});
   const data=await response.json();
