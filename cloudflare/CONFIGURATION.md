@@ -1,15 +1,14 @@
 # Relais IA MONTAGE AI — Cloudflare Workers
 
-Ce Worker protège les clés ElevenLabs et Pexels côté serveur. Les clés ne vont jamais dans GitHub ni dans le navigateur.
+Ce Worker protège la clé ElevenLabs côté serveur et utilise Workers AI pour Whisper. Aucune clé Pexels n'est nécessaire.
 
 ## 1. Créer le Worker (offre gratuite uniquement)
 1. Ouvre https://dash.cloudflare.com/ puis **Workers & Pages**.
 2. **Create application** → **Create Worker**.
 3. Nom : `montage-ai-api`.
 4. Ouvre **Edit code**, remplace le contenu par celui de `worker.js`, puis **Deploy**.
-5. Dans **Settings → Variables and Secrets**, ajoute deux secrets :
+5. Dans **Settings → Variables and Secrets**, ajoute un secret :
    - `ELEVENLABS_API_KEY` : ta clé API ElevenLabs.
-   - `PEXELS_API_KEY` : ta clé API Pexels.
    Colle les clés uniquement dans le formulaire secret Cloudflare, jamais dans le chat ou GitHub.
 6. Dans **Settings → Bindings → Add → Workers AI**, choisis le nom de variable `AI`, puis sauvegarde et redéploie.
 7. Laisse le compte sur **Workers Free**. Ne clique pas sur Upgrade, Workers Paid ou Add payment method.
@@ -20,13 +19,12 @@ Le Worker refuse les autres origines et limite les transcriptions à 20 Mo.
 
 ## 3. Routes prévues
 - `GET /health` — état des connexions (sans exposer les clés).
-- `GET /pexels/videos?query=...` — recherche de vidéos Pexels.
 - `POST /elevenlabs/tts` — JSON `{"text":"...","voice_id":"JBFqnCBsd6RMkjVDRZzb"}`, retourne un MP3.
 - `POST /whisper/transcribe` — multipart/form-data avec le champ `file`, retourne le texte Whisper.
 
 ## Quotas et sécurité
 - Workers Free limite les requêtes et le CPU ; les limites gratuites s'arrêtent en cas de dépassement.
 - Workers AI dispose d'un quota gratuit journalier ; au-delà, les opérations échouent sur le plan Free. Vérifie le compteur Workers AI avant les essais.
-- ElevenLabs et Pexels appliquent leurs propres quotas/conditions. Ce Worker ne peut pas garantir que leurs offres restent gratuites.
+- ElevenLabs applique ses propres quotas/conditions. Ce Worker ne peut pas garantir que leurs offres restent gratuites.
 - Ne passe pas le compte en Paid et n'ajoute aucun moyen de paiement.
 - Les fichiers audio envoyés à Whisper sont transmis à Cloudflare pour transcription.
