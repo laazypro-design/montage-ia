@@ -20,6 +20,31 @@ function json(data, status = 200, origin = "") {
 }
 function fail(message, status, origin) { return json({ error: message }, status, origin); }
 
+const GOOGLE_CLIENT_ID = "1023472778829-inpjr14m2e6ginkd7t46tvmck0k315ae.apps.googleusercontent.com";
+const APP_URL = "https://laazypro-design.github.io/montage-ia/";
+const REDIRECT_URI = "https://montage-ai-api.laazy-pro.workers.dev/auth/google/callback";
+const b64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+async function signSession(payload, secret) {
+  const enc = new TextEncoder();
+  const header = b64url(enc.encode(JSON.stringify({alg:"HS256",typ:"JWT"})));
+  const body = b64url(enc.encode(JSON.stringify(payload)));
+  const data = header+"."+body;
+  const key = await crypto.subtle.importKey("raw",enc.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const sig = await crypto.subtle.sign("HMAC",key,enc.encode(data));
+  return data+"."+b64url(sig);
+}
+async function verifySession(token, secret) {
+  const parts=String(token||"").split(".");
+  if(parts.length!==3)return null;
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
+  const sig=Uint8Array.from(atob(parts[2].replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-parts[2].length%4)%4)),c=>c.charCodeAt(0));
+  const ok=await crypto.subtle.verify("HMAC",key,sig,new TextEncoder().encode(parts[0]+"."+parts[1]));
+  if(!ok)return null;
+  const payload=JSON.parse(atob(parts[1].replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-parts[1].length%4)%4)));
+  return payload.exp>Date.now()/1000?payload:null;
+}
+
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -28,6 +53,37 @@ export default {
       return new Response(null, { status: 204, headers: cors(origin) });
     }
     if (!ALLOWED_ORIGINS.has(origin) && origin !== "") return fail("Origine non autorisée.", 403, origin);
+
+
+    if (url.pathname === "/auth/google/start" && request.method === "GET") {
+      const state = crypto.randomUUID();
+      const target = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+      target.search = new URLSearchParams({client_id:GOOGLE_CLIENT_ID,redirect_uri:REDIRECT_URI,response_type:"code",scope:"openid email profile",state,prompt:"select_account"}).toString();
+      return new Response(null,{status:302,headers:{Location:target.toString(),"Set-Cookie":"oauth_state="+state+"; HttpOnly; Secure; SameSite=Lax; Path=/auth/google; Max-Age=600",...cors(origin)}});
+    }
+    if (url.pathname === "/auth/google/callback" && request.method === "GET") {
+      const state=url.searchParams.get("state")||"";
+      const cookie=request.headers.get("Cookie")||"";
+      const saved=(cookie.match(/(?:^|; )oauth_state=([^;]+)/)||[])[1]||"";
+      const code=url.searchParams.get("code");
+      if(!state||!saved||state!==saved||!code)return new Response("Connexion Google invalide. Retourne dans MONTAGE AI et réessaie.",{status:400});
+      if(!env.GOOGLE_CLIENT_SECRET)return new Response("Secret Google manquant dans Cloudflare.",{status:503});
+      const tokenResponse=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({code,client_id:GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,redirect_uri:REDIRECT_URI,grant_type:"authorization_code"})});
+      const tokenData=await tokenResponse.json();
+      if(!tokenResponse.ok||!tokenData.id_token)return new Response("Google a refusé la connexion. Vérifie le client OAuth et l'URI de redirection.",{status:401});
+      const verify=await fetch("https://oauth2.googleapis.com/tokeninfo?id_token="+encodeURIComponent(tokenData.id_token));
+      const profile=await verify.json();
+      if(!verify.ok||profile.aud!==GOOGLE_CLIENT_ID||profile.email_verified!=="true")return new Response("Identité Google non vérifiée.",{status:401});
+      const session=await signSession({sub:profile.sub,email:profile.email,name:profile.name||"",picture:profile.picture||"",exp:Math.floor(Date.now()/1000)+86400},env.GOOGLE_CLIENT_SECRET);
+      return new Response(null,{status:302,headers:{Location:APP_URL+"#auth_token="+encodeURIComponent(session),"Set-Cookie":"oauth_state=; HttpOnly; Secure; SameSite=Lax; Path=/auth/google; Max-Age=0"}});
+    }
+    if (url.pathname === "/auth/me" && request.method === "GET") {
+      if(!env.GOOGLE_CLIENT_SECRET)return fail("Secret Google non configuré.",503,origin);
+      const token=(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");
+      const user=await verifySession(token,env.GOOGLE_CLIENT_SECRET);
+      if(!user)return fail("Session expirée ou invalide.",401,origin);
+      return json({ok:true,user:{id:user.sub,email:user.email,name:user.name,picture:user.picture}},200,origin);
+    }
 
     if (url.pathname === "/health" && request.method === "GET") {
       return json({ ok: true, services: {
