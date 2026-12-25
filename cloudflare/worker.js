@@ -56,6 +56,31 @@ export default {
       });
     }
 
+    if (url.pathname === "/vision/analyze" && request.method === "POST") {
+      if (!env.AI) return fail("Active le binding Workers AI nommé AI dans Cloudflare.", 503, origin);
+      const form = await request.formData();
+      const file = form.get("file");
+      const question = String(form.get("question") || "Décris cette image pour un monteur vidéo.").trim().slice(0, 1200);
+      if (!(file instanceof File) || !file.type.startsWith("image/")) return fail("Choisis un fichier image valide.", 400, origin);
+      if (file.size > 5 * 1024 * 1024) return fail("Image limitée à 5 Mo.", 413, origin);
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let binary = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      const image = "data:" + (file.type || "image/jpeg") + ";base64," + btoa(binary);
+      try {
+        const result = await env.AI.run("@cf/moondream/moondream3.1-9B-A2B", {
+          task: "query",
+          image,
+          question
+        });
+        const answer = result?.answer || result?.description || result?.text || "";
+        if (!answer) return fail("Moondream n'a pas renvoyé de description exploitable.", 502, origin);
+        return json({ ok: true, model: "@cf/moondream/moondream3.1-9B-A2B", answer }, 200, origin);
+      } catch (e) {
+        return fail("Analyse Moondream impossible : " + String(e?.message || e).slice(0, 400), 502, origin);
+      }
+    }
+
     if (url.pathname === "/whisper/transcribe" && request.method === "POST") {
       if (!env.AI) return fail("Active le binding Workers AI nommé AI dans Cloudflare.", 503, origin);
       const form = await request.formData();
