@@ -68,7 +68,17 @@ async function render(){
     concat.push('[vo'+i+'_'+j+'][ao'+i+'_'+j+']');
    });
   });
-  graph.push(concat.join('')+'concat=n='+concat.length+':v=1:a=1[outv][outa]');
+  graph.push(concat.join('')+'concat=n='+concat.length+':v=1:a=1[basev][outa]');
+  // Zooms animés appliqués sur la timeline finale (temps en secondes).
+  let zoomLabel='basev';
+  const zooms=zoomItems.filter(z=>Number(z.duration)>0&&Number(z.strength)>1);
+  if(zooms.length){
+   const ratio=$('ratio').value,h=Number($('resolution').value)||720,w=ratio==='9:16'?Math.round(h*9/16):ratio==='1:1'?h:Math.round(h*16/9);
+   const expr=zooms.map(z=>{const a=Math.max(0,Number(z.at)||0),b=a+Math.max(.1,Number(z.duration)||1),v=Math.max(1,Math.min(2,Number(z.strength)||1.2));return "if(between(on/25,"+a.toFixed(3)+","+b.toFixed(3)+"),"+v.toFixed(3)+",";}).join('');
+   const close=')'.repeat(zooms.length);
+   graph.push("[basev]zoompan=z='"+expr+"1"+close+"':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s="+w+"x"+h+":fps=25[zoomed]");
+   zoomLabel='zoomed';
+  }
   // Titres : images PNG générées dans le navigateur, incrustées au rendu final.
   const titleInputs=[];
   for(let ti=0;ti<titleItems.length;ti++){
@@ -90,7 +100,7 @@ async function render(){
   }
   const titleBase=names.length;
   titleInputs.forEach((t,i)=>{args.push('-loop','1','-t',String(Math.max(.1,total)),'-i',t.name);names.push(t.name);});
-  let videoLabel='outv';
+  let videoLabel=zoomLabel;
   titleInputs.forEach((t,i)=>{const next='vtitle'+i,at=Math.max(0,Number(t.item.at)||0),end=at+Math.max(.1,Number(t.item.duration)||3),inputIndex=titleBase+i;graph.push(`[${videoLabel}][${inputIndex}:v]overlay=0:0:enable='between(t,${at.toFixed(3)},${end.toFixed(3)})'[${next}]`);videoLabel=next;});
   let audioLabel='outa';
   audioInputs.forEach((entry,i)=>{const label='music'+i,at=Math.max(0,Number(entry.item.at)||0),dur=Math.max(.1,Number(entry.item.duration)||total),vol=Math.max(0,Math.min(2,Number(entry.item.volume??.35)));graph.push('['+entry.inputIndex+':a]atrim=duration='+dur.toFixed(3)+',asetpts=PTS-STARTPTS,volume='+vol+',adelay='+Math.round(at*1000)+'|'+Math.round(at*1000)+'['+label+']');});
