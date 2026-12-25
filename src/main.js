@@ -288,3 +288,26 @@ $('test-worker').onclick=async()=>{const base=getWorkerBase(),s=$('worker-status
 $('eleven-generate').onclick=async()=>{getWorkerBase();const text=$('eleven-text').value.trim(),b=$('eleven-generate');if(!workerBase||!text)return;b.disabled=true;b.textContent='Génération…';try{const r=await fetch(workerBase+'/elevenlabs/tts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})});if(!r.ok){const d=await readWorkerResponse(r);throw new Error(d.error||'Erreur '+r.status);}const blob=await r.blob();if(elevenAudioUrl)URL.revokeObjectURL(elevenAudioUrl);elevenAudioUrl=URL.createObjectURL(blob);$('eleven-audio').src=elevenAudioUrl;$('eleven-audio').classList.remove('hidden');const a=document.createElement('a');a.href=elevenAudioUrl;a.download='voix-off-elevenlabs.mp3';a.textContent='Télécharger la voix off MP3';a.className='brief-download';$('worker-status').append(document.createElement('br'),a);}catch(e){$('worker-status').textContent='ElevenLabs : '+e.message;}finally{b.disabled=false;b.textContent='Générer la voix off MP3';}};
 // Recherche Pexels retirée : aucune clé externe n'est nécessaire.
 $('whisper-run').onclick=async()=>{getWorkerBase();const file=$('whisper-file').files?.[0],box=$('whisper-result'),b=$('whisper-run');if(!workerBase||!file){box.textContent='Choisis un fichier audio.';box.classList.remove('hidden');return;}const form=new FormData();form.append('file',file);b.disabled=true;b.textContent='Transcription Whisper…';box.textContent='Envoi à Cloudflare pour transcription…';box.classList.remove('hidden');try{const r=await fetch(workerBase+'/whisper/transcribe',{method:'POST',body:form});const d=await readWorkerResponse(r);lastTranscriptSegments=Array.isArray(d.segments)?d.segments.map(x=>({start:Number(x.start)||0,end:Number(x.end)||0,text:String(x.text||'')})):[];box.textContent=d.text||'Aucune parole détectée.';if(lastTranscriptSegments.length){const times=document.createElement('small');times.textContent=' · '+lastTranscriptSegments.length+' segments horodatés conservés pour le plan IA.';box.append(times);}const add=document.createElement('button');add.className='mini-button';add.textContent='Ajouter au brief';add.onclick=()=>{$('ai-prompt').value+=($('ai-prompt').value?'\n\n':'')+'Transcription : '+d.text;};box.append(document.createElement('br'),add);}catch(e){box.textContent='Whisper : '+e.message;}finally{b.disabled=false;b.textContent='Transcrire avec Whisper';}};
+
+
+// --- Authentification Google : session temporaire sur cet appareil ---
+function renderGoogleSession(user){
+ const status=$('auth-status'),login=$('google-login'),logout=$('google-logout');
+ if(user){status.textContent='Connecté : '+user.email;login.classList.add('hidden');logout.classList.remove('hidden');}
+ else{status.textContent='Non connecté';login.classList.remove('hidden');logout.classList.add('hidden');}
+}
+function getSessionToken(){return sessionStorage.getItem('montage_google_session')||'';}
+async function refreshGoogleSession(){
+ const fragment=new URLSearchParams(location.hash.slice(1));
+ const fresh=fragment.get('auth_token');
+ if(fresh){sessionStorage.setItem('montage_google_session',fresh);history.replaceState(null,'',location.pathname+location.search);}
+ const token=getSessionToken();
+ if(!token){renderGoogleSession(null);return;}
+ try{
+  const response=await fetch(DEFAULT_WORKER_URL+'/auth/me',{headers:{Authorization:'Bearer '+token}});
+  const data=await readWorkerResponse(response);renderGoogleSession(data.user);
+ }catch{sessionStorage.removeItem('montage_google_session');renderGoogleSession(null);}
+}
+$('google-login').onclick=()=>{location.href=DEFAULT_WORKER_URL+'/auth/google/start';};
+$('google-logout').onclick=()=>{sessionStorage.removeItem('montage_google_session');renderGoogleSession(null);};
+refreshGoogleSession();
