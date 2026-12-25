@@ -79,6 +79,7 @@ $('start').addEventListener('click',render);buttons();
 
 // --- Interface studio multipiste : prévisualisation, sélection et propriétés ---
 let selectedClip=0, titleItem=null, selectedKind='clip', timelineZoom=8;
+let titleItems=[], zoomItems=[], audioItems=[];
 const monitor=$('monitor'), overlay=$('title-overlay');
 const originalRenderLists=renderLists;
 renderLists=function(){originalRenderLists();renderStudio();};
@@ -93,8 +94,8 @@ function renderStudio(){
   lane.append(b);
  });
  const titleLane=$('title-track');titleLane.replaceChildren();
- if(titleItem){const t=document.createElement('button');t.className='timeline-clip title-clip'+(selectedKind==='title'?' selected':'');t.textContent='T · '+(titleItem.text||'Titre');t.style.width=Math.max(90,(titleItem.duration||5)*timelineZoom)+'px';t.onclick=()=>selectTitle();titleLane.append(t);}else titleLane.innerHTML='<div class="track-empty">Clique sur « Ajouter un titre » pour créer un titre</div>';
- const audio=$('audio-track');audio.innerHTML='<div class="track-empty">Audio des clips vidéo</div>';
+ if(titleItem&&!titleItems.length)titleItems=[{...titleItem,at:0}];titleItems.forEach((item)=>{const t=document.createElement('button');t.className='timeline-clip title-clip';t.textContent='T · '+(item.text||'Titre');t.style.width=Math.max(70,(item.duration||3)*timelineZoom)+'px';t.style.marginLeft=Math.max(0,(item.at||0)*timelineZoom)+'px';t.onclick=()=>{titleItem=item;selectTitle();};titleLane.append(t);});if(!titleItems.length)titleLane.innerHTML='<div class="track-empty">Ajoute des titres ou génère un plan IA</div>'; const zl=$('zoom-track');if(zl){zl.replaceChildren();zoomItems.forEach(z=>{const b=document.createElement('button');b.className='timeline-clip';b.textContent='ZOOM '+(Number(z.strength)||1.2)+'×';b.style.width=Math.max(50,(z.duration||1)*timelineZoom)+'px';b.style.marginLeft=Math.max(0,(z.at||0)*timelineZoom)+'px';zl.append(b);});if(!zoomItems.length)zl.innerHTML='<div class="track-empty">Aucun zoom</div>';}
+ const audio=$('audio-track');audio.replaceChildren();audioItems.forEach(item=>{const b=document.createElement('button');b.className='timeline-clip';b.textContent='♫ '+(assets[item.assetIndex]?.file.name||'Audio');b.style.width=Math.max(80,(item.duration||10)*timelineZoom)+'px';b.style.marginLeft=Math.max(0,(item.at||0)*timelineZoom)+'px';audio.append(b);});if(!audioItems.length)audio.innerHTML='<div class="track-empty">Importe un son puis ajoute-le à la piste</div>';
  const duration=clips.reduce((sum,c)=>sum+Math.max(0,c.out-c.in),0);$('timeline-duration').textContent='Durée : '+fmtTime(duration);
  if(selectedKind==='clip'&&clips[selectedClip])updateClipProperties();else if(selectedKind==='title'&&titleItem)updateTitleProperties();else showEmptyProperties();
 }
@@ -109,12 +110,12 @@ $('prop-out').addEventListener('change',()=>{const c=clips[selectedClip];if(!c)r
 $('prop-volume').addEventListener('input',()=>{const c=clips[selectedClip];if(c)c.volume=Number($('prop-volume').value);$('volume-value').textContent=$('prop-volume').value+'%';});
 $('prop-speed').addEventListener('change',()=>{const c=clips[selectedClip];if(c){c.speed=Number($('prop-speed').value);monitor.playbackRate=c.speed;}});
 $('remove-selected').onclick=()=>{const c=clips[selectedClip];if(!c)return;URL.revokeObjectURL(c.url);clips.splice(selectedClip,1);selectedClip=Math.max(0,selectedClip-1);selectedKind='clip';renderLists();if(clips.length)selectClip(selectedClip);};
-$('add-title').onclick=()=>{titleItem={text:'Ton titre',size:38,color:'#ffffff',position:'center',duration:5};showTitle();selectTitle();};
+$('add-title').onclick=()=>{titleItem={text:'Ton titre',size:38,color:'#ffffff',position:'center',duration:5,at:0};titleItems.push(titleItem);showTitle();selectTitle();renderStudio();}; $('add-audio').onclick=()=>{const i=assets.findIndex(a=>a.file.type.startsWith('audio/'));if(i<0){$('asset-files').click();return;}audioItems.push({assetIndex:i,at:0,duration:Math.min(30,clips.reduce((n,c)=>n+c.out-c.in,0)),volume:.35});renderStudio();};
 $('title-text').addEventListener('input',()=>{if(titleItem){titleItem.text=$('title-text').value;showTitle();renderStudio();}});
 $('title-size').addEventListener('input',()=>{if(titleItem){titleItem.size=Number($('title-size').value);showTitle();}});
 $('title-color').addEventListener('input',()=>{if(titleItem){titleItem.color=$('title-color').value;showTitle();}});
 $('title-position').addEventListener('change',()=>{if(titleItem){titleItem.position=$('title-position').value;showTitle();}});
-$('remove-title').onclick=()=>{titleItem=null;overlay.classList.add('hidden');selectedKind='clip';if(clips.length)selectClip(selectedClip);else showEmptyProperties();renderStudio();};
+$('remove-title').onclick=()=>{titleItems=titleItems.filter(x=>x!==titleItem);titleItem=null;overlay.classList.add('hidden');selectedKind='clip';if(clips.length)selectClip(selectedClip);else showEmptyProperties();renderStudio();};
 $('play-selected').onclick=()=>{if(!monitor.src&&clips.length)selectClip(0);if(monitor.paused)monitor.play().catch(()=>{});else monitor.pause();};
 $('monitor').addEventListener('timeupdate',()=>{const c=clips[selectedClip];$('monitor-time').textContent=fmtTime(monitor.currentTime)+' / '+fmtTime(c?.duration||0);});
 $('add-media-top').onclick=()=>input.click();
@@ -122,7 +123,7 @@ $('export-top').onclick=()=>$('start').click();
 $('zoom-in').onclick=()=>{timelineZoom=Math.min(24,timelineZoom+2);$('zoom-value').textContent=Math.round(timelineZoom/8*100)+'%';renderStudio();};
 $('zoom-out').onclick=()=>{timelineZoom=Math.max(3,timelineZoom-2);$('zoom-value').textContent=Math.round(timelineZoom/8*100)+'%';renderStudio();};
 $('fit-monitor').onclick=()=>{monitor.style.objectFit=monitor.style.objectFit==='contain'?'cover':'contain';};
-$('save-project').onclick=()=>{const data={version:1,clips:clips.map(c=>({name:c.file.name,in:c.in,out:c.out,speed:c.speed||1,volume:c.volume??100})),title:titleItem};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='montage-ai-projet.json';a.click();URL.revokeObjectURL(url);$('project-status').textContent='· paramètres téléchargés';};
+$('save-project').onclick=()=>{const data={version:1,clips:clips.map(c=>({name:c.file.name,in:c.in,out:c.out,speed:c.speed||1,volume:c.volume??100})),title:titleItem,titles:titleItems,zooms:zoomItems,audio:audioItems};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='montage-ai-projet.json';a.click();URL.revokeObjectURL(url);$('project-status').textContent='· paramètres téléchargés';};
 $('video-track').addEventListener('dragover',e=>e.preventDefault());
 $('video-track').addEventListener('drop',e=>{e.preventDefault();const from=Number(e.dataTransfer.getData('text/plain'));if(Number.isInteger(from)&&clips[from]){const moved=clips.splice(from,1)[0];clips.push(moved);selectedClip=clips.length-1;renderLists();selectClip(selectedClip);}});
 if(clips.length)selectClip(0);else renderStudio();
@@ -168,7 +169,7 @@ $('ask-gemini').onclick=async()=>{
   lastEditDecisionList=edl;
   const safe=(v)=>String(v??'').replace(/[&<>\"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[ch]));
   box.innerHTML='<b>'+safe(edl.title||'Plan de montage')+'</b><p>Durée cible : '+Math.round(edl.target_duration_seconds||0)+' s · '+edl.cuts.length+' coupes · '+edl.titles.length+' titres · '+edl.zooms.length+' zooms · '+edl.audio.length+' événements audio</p><h4>Découpage vidéo</h4>'+edl.cuts.map((c,i)=>'<p>'+(i+1)+'. Clip '+(Number(c.clip_index)+1)+' — '+Number(c.source_in).toFixed(2)+'s → '+Number(c.source_out).toFixed(2)+'s<br><small>'+safe(c.reason||'')+'</small></p>').join('')+'<h4>Titres / zooms / audio</h4><p>'+edl.titles.length+' titre(s), '+edl.zooms.length+' zoom(s), '+edl.audio.length+' événement(s) audio prévus.</p>'+(edl.notes||[]).map(n=>'<p>• '+safe(n)+'</p>').join('');
-  const save=document.createElement('button');save.className='mini-button';save.textContent='Télécharger le plan multipiste (.json)';save.onclick=()=>{const blob=new Blob([JSON.stringify(edl,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='montage-ai-plan-multipiste.json';a.click();URL.revokeObjectURL(url);};box.append(document.createElement('br'),save);
+  const save=document.createElement('button');save.className='mini-button';save.textContent='Télécharger le plan multipiste (.json)';save.onclick=()=>{const blob=new Blob([JSON.stringify(edl,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='montage-ai-plan-multipiste.json';a.click();URL.revokeObjectURL(url);};box.append(document.createElement('br'),save);const apply=document.createElement('button');apply.className='mini-button';apply.textContent='Appliquer le montage à la timeline';apply.onclick=()=>{const source=[...clips],planned=[];edl.cuts.forEach(c=>{const base=source[Number(c.clip_index)];if(base){const a=Math.max(base.in,Number(c.source_in)),b=Math.min(base.out,Number(c.source_out));if(b>a+.05)planned.push({...base,in:a,out:b});}});if(!planned.length){box.append(document.createTextNode(' Aucune coupe valide.'));return;}clips=planned;titleItems=edl.titles.map(t=>({...t,size:t.style==='subtitle'?26:t.style==='meme'?48:38,color:'#ffffff',position:'center'}));zoomItems=edl.zooms.map(z=>({...z}));audioItems=[];titleItem=titleItems[0]||null;selectedClip=0;selectedKind='clip';renderLists();if(clips.length)selectClip(0);box.append(document.createElement('p'),document.createTextNode('Plan appliqué : '+clips.length+' segments, '+titleItems.length+' titres, '+zoomItems.length+' zooms.'));};box.append(document.createElement('br'),apply);
  }catch(e){box.textContent='Connexion impossible : '+e.message+'\\n\\nAucun paiement ne sera déclenché. Si le quota gratuit est épuisé, attends son renouvellement ou utilise le brief local.';}
  finally{button.disabled=false;button.textContent='✦ Demander à Gemini de préparer un plan de montage';}
 };
