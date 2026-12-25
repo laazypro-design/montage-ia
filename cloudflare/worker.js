@@ -127,7 +127,7 @@ export default {
       return json({ ok: true, services: {
         elevenlabs: Boolean(env.ELEVENLABS_API_KEY),
         whisper: Boolean(env.AI),
-        vision: Boolean(env.AI)
+        vision: Boolean(env.AI),\n        montage_plan: Boolean(env.AI)
       } }, 200, origin);
     }
 
@@ -149,6 +149,28 @@ export default {
       return new Response(upstream.body, {
         headers: { ...cors(origin), "Content-Type": "audio/mpeg", "Cache-Control": "no-store" }
       });
+    }
+
+
+    if (url.pathname === "/plan/generate" && request.method === "POST") {
+      if (!env.AI) return fail("Binding Workers AI nommé AI non configuré.", 503, origin);
+      const body = await request.json().catch(() => null);
+      if (!body || !Array.isArray(body.clips) || !body.clips.length) return fail("Ajoute au moins un clip.", 400, origin);
+      if (body.clips.length > 30) return fail("Maximum 30 clips par plan.", 400, origin);
+      const prompt = String(body.prompt || "").trim().slice(0, 3000);
+      if (!prompt) return fail("Décris le montage souhaité.", 400, origin);
+      const system = 'Tu es un monteur vidéo expert en vidéos YouTube de divertissement. Réponds uniquement par un objet JSON valide, sans markdown, conforme à ce schéma : {"title":"...","target_duration_seconds":60,"cuts":[{"clip_index":0,"source_in":0,"source_out":5,"reason":"...","camera":"main|reaction|detail"}],"titles":[{"at":0,"duration":3,"text":"...","style":"bold|subtitle|meme"}],"zooms":[{"at":2,"duration":1.2,"strength":1.25,"reason":"..."}],"audio":[{"type":"music|sfx|voiceover","at":0,"duration":10,"description":"...","volume":0.25}],"notes":["..."]}. Respecte strictement les durées des clips. Les temps source_in/source_out sont des secondes dans le clip original. Ne fabrique jamais de paroles ni de timecodes de dialogue. Exploite les segments de transcription et observations visuelles fournis. Cherche les blagues, punchlines, réactions visibles, surprises, moments gênants, tensions, retournements et respirations utiles. Préserve le contexte des conversations et évite les coupes qui rendent une phrase incompréhensible. Les observations visuelles sont des échantillons, pas une analyse continue. Si aucune transcription ou observation n’est fournie, ne prétends pas en disposer. Les effets audio sont des suggestions si les ressources ne sont pas importées. Produis un plan cohérent et concret, pas une liste arbitraire de coupes.';
+      const user = JSON.stringify({style:String(body.style||"Divertissement YouTube").slice(0,100),request:prompt,clips:body.clips,resources:Array.isArray(body.resources)?body.resources.slice(0,80):[],transcript:Array.isArray(body.transcript)?body.transcript.slice(0,500):[],visual_findings:Array.isArray(body.visual_findings)?body.visual_findings.slice(0,120):[]});
+      try {
+        const result = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {messages:[{role:"system",content:system},{role:"user",content:user}],max_tokens:3500,temperature:0.35});
+        let answer = result?.response || result?.choices?.[0]?.message?.content || "";
+        answer = String(answer).replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,"").trim();
+        const plan = JSON.parse(answer);
+        if (!plan || !Array.isArray(plan.cuts) || !Array.isArray(plan.titles) || !Array.isArray(plan.zooms) || !Array.isArray(plan.audio)) return fail("Le modèle a renvoyé un plan incomplet. Réessaie.", 502, origin);
+        return json({ok:true,model:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",plan},200,origin);
+      } catch (e) {
+        return fail("Génération du plan impossible : " + String(e?.message || e).slice(0,400), 502, origin);
+      }
     }
 
     if (url.pathname === "/vision/analyze" && request.method === "POST") {
