@@ -290,24 +290,43 @@ $('eleven-generate').onclick=async()=>{getWorkerBase();const text=$('eleven-text
 $('whisper-run').onclick=async()=>{getWorkerBase();const file=$('whisper-file').files?.[0],box=$('whisper-result'),b=$('whisper-run');if(!workerBase||!file){box.textContent='Choisis un fichier audio.';box.classList.remove('hidden');return;}const form=new FormData();form.append('file',file);b.disabled=true;b.textContent='Transcription Whisper…';box.textContent='Envoi à Cloudflare pour transcription…';box.classList.remove('hidden');try{const r=await fetch(workerBase+'/whisper/transcribe',{method:'POST',body:form});const d=await readWorkerResponse(r);lastTranscriptSegments=Array.isArray(d.segments)?d.segments.map(x=>({start:Number(x.start)||0,end:Number(x.end)||0,text:String(x.text||'')})):[];box.textContent=d.text||'Aucune parole détectée.';if(lastTranscriptSegments.length){const times=document.createElement('small');times.textContent=' · '+lastTranscriptSegments.length+' segments horodatés conservés pour le plan IA.';box.append(times);}const add=document.createElement('button');add.className='mini-button';add.textContent='Ajouter au brief';add.onclick=()=>{$('ai-prompt').value+=($('ai-prompt').value?'\n\n':'')+'Transcription : '+d.text;};box.append(document.createElement('br'),add);}catch(e){box.textContent='Whisper : '+e.message;}finally{b.disabled=false;b.textContent='Transcrire avec Whisper';}};
 
 
-// --- Authentification Google : session temporaire sur cet appareil ---
+// --- Authentification obligatoire : Google ou e-mail / mot de passe ---
+const authGate=$('auth-gate'), authMessage=$('auth-message');
+let authMode='login';
+function setAuthMessage(message){authMessage.textContent=message||'';}
 function renderGoogleSession(user){
  const status=$('auth-status'),login=$('google-login'),logout=$('google-logout');
- if(user){status.textContent='Connecté : '+user.email;login.classList.add('hidden');logout.classList.remove('hidden');}
- else{status.textContent='Non connecté';login.classList.remove('hidden');logout.classList.add('hidden');}
+ if(user){status.textContent='Connecté : '+user.email;login.classList.add('hidden');logout.classList.remove('hidden');authGate.classList.add('hidden');}
+ else{status.textContent='Non connecté';login.classList.remove('hidden');logout.classList.add('hidden');authGate.classList.remove('hidden');}
 }
 function getSessionToken(){return sessionStorage.getItem('montage_google_session')||'';}
+function saveAuth(data){sessionStorage.setItem('montage_google_session',data.token);renderGoogleSession(data.user);setAuthMessage('Connexion réussie.');}
 async function refreshGoogleSession(){
- const fragment=new URLSearchParams(location.hash.slice(1));
- const fresh=fragment.get('auth_token');
+ const fragment=new URLSearchParams(location.hash.slice(1)),fresh=fragment.get('auth_token');
  if(fresh){sessionStorage.setItem('montage_google_session',fresh);history.replaceState(null,'',location.pathname+location.search);}
  const token=getSessionToken();
  if(!token){renderGoogleSession(null);return;}
- try{
-  const response=await fetch(DEFAULT_WORKER_URL+'/auth/me',{headers:{Authorization:'Bearer '+token}});
-  const data=await readWorkerResponse(response);renderGoogleSession(data.user);
- }catch{sessionStorage.removeItem('montage_google_session');renderGoogleSession(null);}
+ try{const response=await fetch(DEFAULT_WORKER_URL+'/auth/me',{headers:{Authorization:'Bearer '+token}});const data=await readWorkerResponse(response);renderGoogleSession(data.user);}
+ catch{sessionStorage.removeItem('montage_google_session');renderGoogleSession(null);}
 }
-$('google-login').onclick=()=>{location.href=DEFAULT_WORKER_URL+'/auth/google/start';};
-$('google-logout').onclick=()=>{sessionStorage.removeItem('montage_google_session');renderGoogleSession(null);};
+function setAuthMode(mode){
+ authMode=mode;
+ $('email-auth-submit').textContent=mode==='register'?'Créer mon compte':'Se connecter';
+ $('auth-toggle').textContent=mode==='register'?'J’ai déjà un compte':'Créer un compte';
+ $('auth-name-wrap').classList.toggle('hidden',mode!=='register');
+ $('auth-password').autocomplete=mode==='register'?'new-password':'current-password';
+ setAuthMessage('');
+}
+$('auth-toggle').onclick=()=>setAuthMode(authMode==='login'?'register':'login');
+$('gate-google').onclick=$('google-login').onclick=()=>{location.href=DEFAULT_WORKER_URL+'/auth/google/start';};
+$('google-logout').onclick=()=>{sessionStorage.removeItem('montage_google_session');renderGoogleSession(null);setAuthMessage('');};
+$('email-auth-form').onsubmit=async e=>{
+ e.preventDefault();const button=$('email-auth-submit');button.disabled=true;setAuthMessage('Connexion en cours…');
+ try{
+  const response=await fetch(DEFAULT_WORKER_URL+(authMode==='register'?'/auth/register':'/auth/login'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('auth-email').value,password:$('auth-password').value,name:$('auth-name').value})});
+  const data=await readWorkerResponse(response);saveAuth(data);$('auth-password').value='';
+ }catch(err){setAuthMessage(err.message||'Connexion impossible.');}
+ finally{button.disabled=false;}
+};
+setAuthMode('login');
 refreshGoogleSession();
