@@ -160,6 +160,11 @@ $('ask-gemini').onclick=async()=>{
   answer=answer.replace(/^```(?:json)?\\s*/i,'').replace(/\\s*```$/,'').trim();
   let edl;try{edl=JSON.parse(answer);}catch{throw new Error('Gemini a renvoyé un plan non structuré. Relance la génération.');}
   if(!Array.isArray(edl.cuts)||!Array.isArray(edl.titles)||!Array.isArray(edl.zooms)||!Array.isArray(edl.audio))throw new Error('Plan incomplet : pistes cuts/titles/zooms/audio manquantes.');
+  edl.cuts=edl.cuts.filter(c=>{const i=Number(c.clip_index),a=Number(c.source_in),b=Number(c.source_out);return Number.isInteger(i)&&i>=0&&i<clips.length&&Number.isFinite(a)&&Number.isFinite(b)&&a>=0&&b>a&&b<=clips[i].duration;});
+  edl.titles=edl.titles.filter(x=>Number.isFinite(Number(x.at))&&Number(x.at)>=0&&Number.isFinite(Number(x.duration))&&Number(x.duration)>0&&String(x.text||'').trim());
+  edl.zooms=edl.zooms.filter(x=>Number.isFinite(Number(x.at))&&Number(x.at)>=0&&Number.isFinite(Number(x.duration))&&Number(x.duration)>0&&Number(x.strength)>=1&&Number(x.strength)<=2.5);
+  edl.audio=edl.audio.filter(x=>Number.isFinite(Number(x.at))&&Number(x.at)>=0&&Number.isFinite(Number(x.duration))&&Number(x.duration)>0);
+  if(!edl.cuts.length)throw new Error('Aucune coupe exploitable dans le plan. Vérifie les médias et relance Gemini.');
   lastEditDecisionList=edl;
   const safe=(v)=>String(v??'').replace(/[&<>\"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[ch]));
   box.innerHTML='<b>'+safe(edl.title||'Plan de montage')+'</b><p>Durée cible : '+Math.round(edl.target_duration_seconds||0)+' s · '+edl.cuts.length+' coupes · '+edl.titles.length+' titres · '+edl.zooms.length+' zooms · '+edl.audio.length+' événements audio</p><h4>Découpage vidéo</h4>'+edl.cuts.map((c,i)=>'<p>'+(i+1)+'. Clip '+(Number(c.clip_index)+1)+' — '+Number(c.source_in).toFixed(2)+'s → '+Number(c.source_out).toFixed(2)+'s<br><small>'+safe(c.reason||'')+'</small></p>').join('')+'<h4>Titres / zooms / audio</h4><p>'+edl.titles.length+' titre(s), '+edl.zooms.length+' zoom(s), '+edl.audio.length+' événement(s) audio prévus.</p>'+(edl.notes||[]).map(n=>'<p>• '+safe(n)+'</p>').join('');
