@@ -23,6 +23,12 @@ function fail(message, status, origin) { return json({ error: message }, status,
 const GOOGLE_CLIENT_ID = "1023472778829-inpjr14m2e6ginkd7t46tvmck0k315ae.apps.googleusercontent.com";
 const APP_URL = "https://laazypro-design.github.io/montage-ia/";
 const REDIRECT_URI = "https://montage-ai-api.laazy-pro.workers.dev/auth/google/callback";
+const sessionSecret = env => env.SESSION_SECRET || env.GOOGLE_CLIENT_SECRET;
+async function passwordHash(password, salt) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({name:"PBKDF2",salt:new TextEncoder().encode(salt),iterations:150000,hash:"SHA-256"},key,256);
+  return b64url(bits);
+}
 const b64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 async function signSession(payload, secret) {
   const enc = new TextEncoder();
@@ -74,13 +80,45 @@ export default {
       const verify=await fetch("https://oauth2.googleapis.com/tokeninfo?id_token="+encodeURIComponent(tokenData.id_token));
       const profile=await verify.json();
       if(!verify.ok||profile.aud!==GOOGLE_CLIENT_ID||profile.email_verified!=="true")return new Response("Identité Google non vérifiée.",{status:401});
-      const session=await signSession({sub:profile.sub,email:profile.email,name:profile.name||"",picture:profile.picture||"",exp:Math.floor(Date.now()/1000)+86400},env.GOOGLE_CLIENT_SECRET);
+      const session=await signSession({sub:profile.sub,email:profile.email,name:profile.name||"",picture:profile.picture||"",exp:Math.floor(Date.now()/1000)+86400},sessionSecret(env));
       return new Response(null,{status:302,headers:{Location:APP_URL+"#auth_token="+encodeURIComponent(session),"Set-Cookie":"oauth_state=; HttpOnly; Secure; SameSite=Lax; Path=/auth/google; Max-Age=0"}});
     }
+    if (url.pathname === "/auth/register" && request.method === "POST") {
+      if (!env.DB) return fail("Base de données D1 non configurée (binding DB).",503,origin);
+      const body=await request.json().catch(()=>null);
+      const email=String(body?.email||"").trim().toLowerCase();
+      const password=String(body?.password||"");
+      const name=String(body?.name||"").trim().slice(0,80);
+      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254)return fail("Adresse e-mail invalide.",400,origin);
+      if(password.length<10||password.length>128)return fail("Le mot de passe doit contenir entre 10 et 128 caractères.",400,origin);
+      const salt=b64url(crypto.getRandomValues(new Uint8Array(16)));
+      const hash=await passwordHash(password,salt);
+      const id=crypto.randomUUID();
+      try { await env.DB.prepare("INSERT INTO users (id,email,password_hash,salt,name,created_at) VALUES (?,?,?,?,?,?)").bind(id,email,hash,salt,name,Math.floor(Date.now()/1000)).run(); }
+      catch(e){ return fail("Cette adresse e-mail possède déjà un compte.",409,origin); }
+      const secret=sessionSecret(env); if(!secret)return fail("Secret de session non configuré.",503,origin);
+      const token=await signSession({sub:id,email,name,picture:"",exp:Math.floor(Date.now()/1000)+86400},secret);
+      return json({ok:true,token,user:{id,email,name,picture:""}},201,origin);
+    }
+    if (url.pathname === "/auth/login" && request.method === "POST") {
+      if (!env.DB) return fail("Base de données D1 non configurée (binding DB).",503,origin);
+      const body=await request.json().catch(()=>null);
+      const email=String(body?.email||"").trim().toLowerCase();
+      const password=String(body?.password||"");
+      if(!email||!password||password.length>128)return fail("E-mail ou mot de passe incorrect.",401,origin);
+      const row=await env.DB.prepare("SELECT id,email,password_hash,salt,name FROM users WHERE email=?").bind(email).first();
+      if(!row)return fail("E-mail ou mot de passe incorrect.",401,origin);
+      const hash=await passwordHash(password,row.salt);
+      if(hash!==row.password_hash)return fail("E-mail ou mot de passe incorrect.",401,origin);
+      const secret=sessionSecret(env); if(!secret)return fail("Secret de session non configuré.",503,origin);
+      const user={id:row.id,email:row.email,name:row.name||"",picture:""};
+      const token=await signSession({sub:user.id,email:user.email,name:user.name,picture:"",exp:Math.floor(Date.now()/1000)+86400},secret);
+      return json({ok:true,token,user},200,origin);
+    }
     if (url.pathname === "/auth/me" && request.method === "GET") {
-      if(!env.GOOGLE_CLIENT_SECRET)return fail("Secret Google non configuré.",503,origin);
+      if(!sessionSecret(env))return fail("Secret de session non configuré.",503,origin);
       const token=(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");
-      const user=await verifySession(token,env.GOOGLE_CLIENT_SECRET);
+      const user=await verifySession(token,sessionSecret(env));
       if(!user)return fail("Session expirée ou invalide.",401,origin);
       return json({ok:true,user:{id:user.sub,email:user.email,name:user.name,picture:user.picture}},200,origin);
     }
