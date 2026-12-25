@@ -42,3 +42,12 @@ Le Worker prend maintenant en charge le début de l'authentification Google.
 3. Vérifie que le secret `GOOGLE_CLIENT_SECRET` existe dans le Worker.
 4. Déploie le contenu actuel de `cloudflare/worker.js` dans le Worker existant en conservant le binding Workers AI nommé `AI` et les secrets déjà présents (`ELEVENLABS_API_KEY`, `GOOGLE_CLIENT_SECRET`).
 5. La connexion Google est une première session temporaire (24 h) : elle identifie l'utilisateur, mais ne synchronise pas encore les projets entre appareils. La base de données et le partage collaboratif restent à construire.
+
+
+## Comptes par e-mail (D1)
+La base D1 gratuite `montage-ai-users` a été créée dans la région Europe et sa table `users` est initialisée.
+Dans Cloudflare → Worker `montage-ai-api` → **Settings → Bindings → Add → D1 database** :
+- Variable name : `DB`
+- Database : `montage-ai-users`
+Enregistre le binding, puis déploie le Worker avec le contenu actuel de `cloudflare/worker.js`. Conserve aussi le binding AI et les secrets `ELEVENLABS_API_KEY` et `GOOGLE_CLIENT_SECRET`.
+Les routes `POST /auth/register` et `POST /auth/login` créent et vérifient les comptes. Les mots de passe sont dérivés avec PBKDF2-SHA-256 (150 000 itérations) et un sel aléatoire ; ils ne sont pas stockés en clair. Les sessions durent 24 heures.
