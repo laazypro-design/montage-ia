@@ -208,7 +208,7 @@ $('vision-analyze').onclick=async()=>{
  catch(e){box.textContent='Analyse visuelle : '+e.message+'\\nVérifie que la dernière version de cloudflare/worker.js est bien déployée et que le binding AI est actif.';}
  finally{button.disabled=false;button.textContent='Analyser l’image avec Moondream';}
 };
-async function captureVideoFrame(file,timeSeconds){
+async async function captureVideoFrame(file,timeSeconds){
  const url=URL.createObjectURL(file);const video=document.createElement('video');
  try{video.preload='metadata';video.muted=true;video.src=url;await new Promise((resolve,reject)=>{video.onloadedmetadata=resolve;video.onerror=()=>reject(new Error('Vidéo illisible : '+file.name));});
  const target=Math.max(0,Math.min(video.duration-.1,timeSeconds));video.currentTime=target;
