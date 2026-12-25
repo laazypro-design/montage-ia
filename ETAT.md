@@ -1,6 +1,6 @@
 # ÉTAT DU PROJET — MONTAGE AI
 
-Dernière mise à jour : 2026-12-24
+Dernière mise à jour : 2026-12-25
 
 ## Architecture actuelle
 - Application web statique hébergée par GitHub Pages.
@@ -22,6 +22,13 @@ Dernière mise à jour : 2026-12-24
 - Nettoyage des fichiers temporaires FFmpeg et des écouteurs de progression/log.
 - Graphe FFmpeg utilisant split/asplit pour alimenter les filtres de chaque segment.
 
+## Analyse visuelle Moondream — code ajouté, déploiement Worker restant
+- L'interface contient un panneau d'analyse d'image dans l'espace IA ; il sélectionne les images importées dans la bibliothèque.
+- Le navigateur envoie l'image et la question au endpoint `/vision/analyze` du Worker.
+- Le Worker appelle `@cf/moondream/moondream3.1-9B-A2B` via le binding Workers AI `AI` ; limite d'image définie à 5 Mo.
+- La route est ajoutée au code source `cloudflare/worker.js`, et la documentation de mise à jour est dans `cloudflare/CONFIGURATION.md`.
+- Important : le Worker actuellement déployé n'a pas encore reçu cette nouvelle version. Le déploiement via API n'a pas été effectué afin de ne pas écraser le secret ElevenLabs existant ; la mise à jour doit être faite dans l'éditeur Cloudflare en conservant les bindings et secrets.
+
 ## Vérifications automatisées
 - GitHub Actions : build réussi pour le commit `5dad143683ae28fa967123708a1528649162e90f`.
 - GitHub Actions : build ET déploiement réussis pour le commit `d0787a884f0734dbe38b42279d2aeb09ac796e3a`.
@@ -29,6 +36,8 @@ Dernière mise à jour : 2026-12-24
 - Ces vérifications prouvent la compilation et le déploiement du site, pas le rendu d'une vidéo réelle.
 
 ## Limites / validations encore nécessaires
+- L'analyse Moondream n'est pas encore opérationnelle sur le site public tant que la nouvelle version du Worker n'est pas déployée.
+- Aucun essai réel d'analyse photo n'a encore été effectué sur le Worker déployé.
 - Aucun test de rendu vidéo réel dans ChromeOS ou sur le Chromebook physique n'a été exécuté.
 - Le comportement dépend des codecs du fichier, de la RAM disponible et des limites du navigateur.
 - FFmpeg.wasm est lent et gourmand en mémoire ; les vidéos longues/4K risquent d'échouer.
