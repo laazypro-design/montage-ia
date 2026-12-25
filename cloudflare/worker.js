@@ -32,23 +32,8 @@ export default {
     if (url.pathname === "/health" && request.method === "GET") {
       return json({ ok: true, services: {
         elevenlabs: Boolean(env.ELEVENLABS_API_KEY),
-        pexels: Boolean(env.PEXELS_API_KEY),
         whisper: Boolean(env.AI)
       } }, 200, origin);
-    }
-
-    if (url.pathname === "/pexels/videos" && request.method === "GET") {
-      if (!env.PEXELS_API_KEY) return fail("Clé Pexels non configurée dans les secrets Cloudflare.", 503, origin);
-      const query = (url.searchParams.get("query") || "").trim().slice(0, 100);
-      if (!query) return fail("Ajoute un terme de recherche.", 400, origin);
-      const orientation = url.searchParams.get("orientation");
-      const target = new URL("https://api.pexels.com/v1/videos/search");
-      target.searchParams.set("query", query);
-      target.searchParams.set("per_page", "12");
-      if (["landscape", "portrait", "square"].includes(orientation)) target.searchParams.set("orientation", orientation);
-      const upstream = await fetch(target, { headers: { Authorization: env.PEXELS_API_KEY } });
-      const data = await upstream.json();
-      return json(upstream.ok ? data : { error: "Erreur Pexels", details: data }, upstream.status, origin);
     }
 
     if (url.pathname === "/elevenlabs/tts" && request.method === "POST") {
