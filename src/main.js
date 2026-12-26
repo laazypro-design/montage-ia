@@ -482,7 +482,7 @@ $('auto-edit').addEventListener('click', async () => {
      const form=new FormData();form.append('file',new Blob([bytes],{type:'audio/mpeg'}),'transcription.mp3');
      const response=await fetch(base+'/whisper/transcribe',{method:'POST',body:form});
      const data=await readWorkerResponse(response);
-     if(Array.isArray(data.segments))lastTranscriptSegments.push(...data.segments.map(x=>({start:(Number(x.start)||0)+offset,end:(Number(x.end)||0)+offset,text:String(x.text||'')})));
+     if(Array.isArray(data.segments))lastTranscriptSegments.push(...data.segments.map(x=>({clip_index:i,start:(Number(x.start)||0)+offset,end:(Number(x.end)||0)+offset,text:String(x.text||'')})));
     }catch(e){
      if(String(e.message||e).includes('quota')||String(e.message||e).includes('Whisper'))throw e;
      say('Pas de piste audio exploitable dans '+clip.file.name+' pour ce bloc; poursuite de l’analyse.');
@@ -511,6 +511,23 @@ $('auto-edit').addEventListener('click', async () => {
   // Appliquer les décisions du modèle à la timeline, sans modifier les fichiers sources.
   clips=edl.cuts.map(c=>({...sourceClips[Number(c.clip_index)],in:Number(c.source_in),out:Number(c.source_out)}));
   titleItems=edl.titles.filter(t=>String(t.text||'').trim()&&Number(t.duration)>0).map(t=>({...t,size:t.style==='subtitle'?26:t.style==='meme'?48:38,color:'#ffffff',position:'center'}));
+  // Sous-titres horodatés : recale les segments Whisper dans la timeline finale
+  // en tenant compte des coupes et de leur ordre. Le texte reste court et lisible.
+  let timelineOffset=0,captionCount=0;
+  for(const cut of edl.cuts){
+   const clipIndex=Number(cut.clip_index),sourceIn=Number(cut.source_in),sourceOut=Number(cut.source_out);
+   const duration=sourceOut-sourceIn;
+   for(const segment of lastTranscriptSegments){
+    if(Number(segment.clip_index)!==clipIndex||captionCount>=120)continue;
+    const segStart=Number(segment.start),segEnd=Number(segment.end),start=Math.max(sourceIn,segStart),end=Math.min(sourceOut,segEnd);
+    if(!Number.isFinite(start)||!Number.isFinite(end)||end-start<0.18)continue;
+    const text=String(segment.text||'').replace(/\\s+/g,' ').trim().slice(0,100);
+    if(!text)continue;
+    titleItems.push({at:timelineOffset+(start-sourceIn),duration:Math.min(4,Math.max(.7,end-start)),text,size:25,color:'#ffffff',position:'bottom',style:'subtitle'});
+    captionCount++;
+   }
+   timelineOffset+=duration;
+  }
   zoomItems=edl.zooms.filter(z=>Number(z.duration)>0&&Number(z.strength)>1).map(z=>({...z}));
   // Rechercher puis importer automatiquement les images de coupe demandées par l'IA.
   autoVisualItems=[];
