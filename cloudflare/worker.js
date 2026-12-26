@@ -227,6 +227,39 @@ export default {
       }
     }
 
+    if (url.pathname === "/pixabay/search" && request.method === "GET") {
+      if (!env.PIXABAY_API_KEY) return fail("Clé Pixabay non configurée dans les secrets Cloudflare.", 503, origin);
+      const q = String(url.searchParams.get("q") || "").trim().slice(0, 100);
+      const media = url.searchParams.get("media") === "video" ? "video" : "image";
+      const perPage = Math.max(3, Math.min(20, Number(url.searchParams.get("per_page")) || 12));
+      if (!q) return fail("Indique un terme de recherche Pixabay (q).", 400, origin);
+      const endpoint = media === "video" ? "https://pixabay.com/api/videos/" : "https://pixabay.com/api/";
+      const params = new URLSearchParams({ key: env.PIXABAY_API_KEY, q, per_page: String(perPage), safesearch: "true" });
+      try {
+        const upstream = await fetch(endpoint + "?" + params.toString(), { headers: { "Accept": "application/json" } });
+        const data = await upstream.json().catch(() => null);
+        if (!upstream.ok || !data || !Array.isArray(data.hits)) {
+          return fail("Recherche Pixabay indisponible (HTTP " + upstream.status + "). Vérifie la clé et réessaie.", 502, origin);
+        }
+        const results = data.hits.map(hit => media === "video" ? ({
+          id: hit.id, type: "video", title: String(hit.tags || "Vidéo Pixabay").slice(0, 180),
+          creator: hit.user || "Pixabay", source_url: hit.pageURL || "",
+          thumbnail: hit.userImageURL || "",
+          duration: Number(hit.duration) || 0,
+          preview_url: hit.videos?.tiny?.url || hit.videos?.small?.url || "",
+          media_url: hit.videos?.medium?.url || hit.videos?.small?.url || ""
+        }) : ({
+          id: hit.id, type: "image", title: String(hit.tags || "Image Pixabay").slice(0, 180),
+          creator: hit.user || "Pixabay", source_url: hit.pageURL || "",
+          preview_url: hit.webformatURL || hit.previewURL || "",
+          media_url: hit.largeImageURL || hit.webformatURL || ""
+        })).filter(item => item.preview_url && item.media_url);
+        return json({ ok: true, provider: "Pixabay", media, query: q, total: Number(data.totalHits) || results.length, results }, 200, origin);
+      } catch (e) {
+        return fail("Erreur de connexion à Pixabay : " + String(e?.message || e).slice(0, 300), 502, origin);
+      }
+    }
+
     if (url.pathname === "/whisper/transcribe" && request.method === "POST") {
       if (!env.AI) return fail("Active le binding Workers AI nommé AI dans Cloudflare.", 503, origin);
       const form = await request.formData();
