@@ -623,19 +623,21 @@ $('auto-edit').addEventListener('click', async () => {
   let generatedVoiceIndex=-1;
   const voiceScript=String(edl.voiceover_script||'').trim().slice(0,2500);
   if(voiceScript){
-   say('ElevenLabs génère la voix off…');
-   const tts=await fetch(base+'/elevenlabs/tts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:voiceScript})});
-   if(!tts.ok)await readWorkerResponse(tts);
-   const voiceBlob=await tts.blob();
-   if(voiceBlob.size){
-    const voiceFile=new File([voiceBlob],'Voix-off-MONTAGE-AI.mp3',{type:'audio/mpeg'});
-    addAssets([voiceFile]);generatedVoiceIndex=assets.findIndex(a=>a.file.name==='Voix-off-MONTAGE-AI.mp3');
-    const voiceDuration=await getAudioDuration(voiceFile);
-    let voiceEvent=edl.audio.find(x=>String(x.type||'').toLowerCase()==='voiceover');
-    if(!voiceEvent){voiceEvent={type:'voiceover',at:0,duration:voiceDuration||20,description:'Narration ElevenLabs',volume:.9};edl.audio.push(voiceEvent);}
-    voiceEvent.duration=voiceDuration>0?voiceDuration:Number(voiceEvent.duration)||20;
-    voiceEvent.volume=Math.min(1,Math.max(.65,Number(voiceEvent.volume)||.9));
-   }
+   try{
+    say('ElevenLabs génère la voix off…');
+    const tts=await fetch(base+'/elevenlabs/tts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:voiceScript})});
+    if(!tts.ok)await readWorkerResponse(tts);
+    const voiceBlob=await tts.blob();
+    if(voiceBlob.size){
+     const voiceFile=new File([voiceBlob],'Voix-off-MONTAGE-AI.mp3',{type:'audio/mpeg'});
+     addAssets([voiceFile]);generatedVoiceIndex=assets.findIndex(a=>a.file.name==='Voix-off-MONTAGE-AI.mp3');
+     const voiceDuration=await getAudioDuration(voiceFile);
+     let voiceEvent=edl.audio.find(x=>String(x.type||'').toLowerCase()==='voiceover');
+     if(!voiceEvent){voiceEvent={type:'voiceover',at:0,duration:voiceDuration||20,description:'Narration ElevenLabs',volume:.9};edl.audio.push(voiceEvent);}
+     voiceEvent.duration=voiceDuration>0?voiceDuration:Number(voiceEvent.duration)||20;
+     voiceEvent.volume=Math.min(1,Math.max(.65,Number(voiceEvent.volume)||.9));
+    }
+   }catch(voiceError){say('Voix off indisponible sur ce quota : le montage continue sans narration.');}
   }
   if(!edl.audio.some(x=>String(x.type||'').toLowerCase()==='music')){const timelineDuration=edl.cuts.reduce((sum,c)=>sum+Number(c.source_out)-Number(c.source_in),0);edl.audio.push({type:'music',at:0,duration:timelineDuration,description:'Musique de fond originale générée localement',volume:.14});}
   const generatedAudioByEvent=new Map();
