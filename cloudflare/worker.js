@@ -229,6 +229,29 @@ export default {
       }
     }
 
+    if (url.pathname === "/pixabay/download" && request.method === "GET") {
+      const raw = String(url.searchParams.get("url") || "");
+      let target;
+      try { target = new URL(raw); } catch { return fail("URL Pixabay invalide.", 400, origin); }
+      const host = target.hostname.toLowerCase();
+      if (target.protocol !== "https:" || !(host === "pixabay.com" || host.endsWith(".pixabay.com"))) {
+        return fail("Seuls les fichiers hébergés sur pixabay.com sont autorisés.", 400, origin);
+      }
+      try {
+        const upstream = await fetch(target.toString(), { headers: { "Accept": "image/*" } });
+        if (!upstream.ok) return fail("Téléchargement Pixabay indisponible (HTTP " + upstream.status + ").", 502, origin);
+        const type = upstream.headers.get("Content-Type") || "";
+        const length = Number(upstream.headers.get("Content-Length") || 0);
+        if (!type.toLowerCase().startsWith("image/")) return fail("Le résultat Pixabay n'est pas une image.", 415, origin);
+        if (length > 8 * 1024 * 1024) return fail("Image trop volumineuse (limite 8 Mo).", 413, origin);
+        const bytes = await upstream.arrayBuffer();
+        if (bytes.byteLength > 8 * 1024 * 1024) return fail("Image trop volumineuse (limite 8 Mo).", 413, origin);
+        return new Response(bytes, { status: 200, headers: { ...cors(origin), "Content-Type": type, "Cache-Control": "public, max-age=86400" } });
+      } catch (e) {
+        return fail("Erreur de téléchargement Pixabay : " + String(e?.message || e).slice(0, 250), 502, origin);
+      }
+    }
+
     if (url.pathname === "/pixabay/search" && request.method === "GET") {
       if (!env.PIXABAY_API_KEY) return fail("Clé Pixabay non configurée dans les secrets Cloudflare.", 503, origin);
       const q = String(url.searchParams.get("q") || "").trim().slice(0, 100);
