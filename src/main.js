@@ -412,11 +412,33 @@ $('auto-edit').addEventListener('click', async () => {
     lastVisionFindings.push({clip_index:i,clip_name:clip.file.name,time_seconds:Number(at.toFixed(2)),visual_description:data.answer});
    }
   }
-  // Transcription automatique des pistes audio déjà importées dans la bibliothèque.
+  // Transcrire aussi l'audio intégré aux vidéos : extraction locale en petits blocs MP3,
+  // puis Whisper. Un seul fichier temporaire est conservé à la fois dans FFmpeg.
   lastTranscriptSegments=[];
-  const audioAssets=assets.filter(a=>a.file.type.startsWith('audio/'));
-  for(const entry of audioAssets){
-   if(entry.file.size>20*1024*1024){say('Transcription ignorée pour '+entry.file.name+' : limite gratuite actuelle de 20 Mo.');continue;}
+  await loadEngine();
+  const audioName='auto-audio-source.mp4',chunkName='auto-audio-chunk.mp3';
+  for(let i=0;i<sourceClips.length;i++){
+   const clip=sourceClips[i],start=Math.max(0,Number(clip.in)||0),end=Math.min(clip.duration,Number(clip.out)||clip.duration);
+   await ffmpeg.writeFile(audioName,new Uint8Array(await clip.file.arrayBuffer()));
+   for(let offset=start;offset<end;offset+=300){
+    const length=Math.min(300,end-offset);
+    say('Extraction audio locale · '+clip.file.name+' · '+Math.floor(offset)+'–'+Math.floor(offset+length)+' s');
+    try{
+     await execTimed(['-ss',String(offset),'-i',audioName,'-t',String(length),'-vn','-ac','1','-ar','16000','-b:a','32k','-f','mp3',chunkName],'Extraction audio',120000);
+     const bytes=await ffmpeg.readFile(chunkName);
+     const form=new FormData();form.append('file',new Blob([bytes],{type:'audio/mpeg'}),'transcription.mp3');
+     const response=await fetch(base+'/whisper/transcribe',{method:'POST',body:form});
+     const data=await readWorkerResponse(response);
+     if(Array.isArray(data.segments))lastTranscriptSegments.push(...data.segments.map(x=>({start:(Number(x.start)||0)+offset,end:(Number(x.end)||0)+offset,text:String(x.text||'')})));
+    }catch(e){
+     if(String(e.message||e).includes('quota')||String(e.message||e).includes('Whisper'))throw e;
+     say('Pas de piste audio exploitable dans '+clip.file.name+' pour ce bloc; poursuite de l’analyse.');
+    }finally{try{await ffmpeg.deleteFile(chunkName);}catch{}}
+   }
+   try{await ffmpeg.deleteFile(audioName);}catch{}
+  }
+  // Les fichiers audio importés restent aussi transcrits s'ils sont courts.
+  for(const entry of assets.filter(a=>a.file.type.startsWith('audio/')&&a.file.size<=20*1024*1024)){
    say('Transcription Whisper · '+entry.file.name);
    const form=new FormData();form.append('file',entry.file,entry.file.name);
    const response=await fetch(base+'/whisper/transcribe',{method:'POST',body:form});
