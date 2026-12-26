@@ -97,7 +97,7 @@ async function render(){
    const item=audioItems[ai],asset=assets[item.assetIndex];if(!asset||!asset.file.type.startsWith('audio/'))continue;
    const ext=(asset.file.name.split('.').pop()||'mp3').toLowerCase().replace(/[^a-z0-9]/g,'')||'mp3',name='audio'+ai+'.'+ext;
    await ffmpeg.writeFile(name,new Uint8Array(await asset.file.arrayBuffer()));names.push(name);
-   const inputIndex=names.length-1;args.push('-i',name);audioInputs.push({inputIndex,item});
+   const inputIndex=names.length-1;if(item.loop)args.splice(args.length-1,0,'-stream_loop','-1');args.push('-i',name);audioInputs.push({inputIndex,item});
   }
   const titleBase=names.length;
   titleInputs.forEach((t,i)=>{args.push('-loop','1','-t',String(Math.max(.1,total)),'-i',t.name);names.push(t.name);});
@@ -206,6 +206,40 @@ if(clips.length)selectClip(0);else renderStudio();
 $('open-ai').onclick=()=>{$('ai-workspace').classList.remove('hidden');$('ai-workspace').scrollIntoView({behavior:'smooth',block:'start'});};
 $('close-ai').onclick=()=>$('ai-workspace').classList.add('hidden');
 function addAssets(fileList){for(const file of [...fileList]){if(assets.some(a=>a.file.name===file.name&&a.file.size===file.size))continue;assets.push({file,url:URL.createObjectURL(file)});}renderAssets();}
+
+// Génération audio locale gratuite : boucle musicale synthétique et bruitages courts.
+// Aucun service externe ni fichier protégé n'est utilisé.
+function makeProceduralWav(kind,seconds,name){
+ const rate=22050,frames=Math.max(1,Math.floor(rate*seconds)),buffer=new ArrayBuffer(44+frames*2),view=new DataView(buffer);
+ const write=(o,t)=>{for(let i=0;i<t.length;i++)view.setUint8(o+i,t.charCodeAt(i));};
+ write(0,'RIFF');view.setUint32(4,36+frames*2,true);write(8,'WAVE');write(12,'fmt ');view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);view.setUint32(24,rate,true);view.setUint32(28,rate*2,true);view.setUint16(32,2,true);view.setUint16(34,16,true);write(36,'data');view.setUint32(40,frames*2,true);
+ const beat=60/104,bar=beat*4;
+ for(let i=0;i<frames;i++){
+  const t=i/rate,phase=t%bar,step=t%beat;
+  let v=0;
+  if(kind==='music'){
+   const chord=[110,130.81,164.81,196][Math.floor(t/(bar/4))%4];
+   v+=.10*Math.sin(2*Math.PI*chord*t)+.055*Math.sin(2*Math.PI*chord*1.5*t);
+   v+=.07*Math.sin(2*Math.PI*(55+2*Math.sin(2*Math.PI*.25*t))*t);
+   const kick=Math.exp(-step*24)*Math.sin(2*Math.PI*(48+90*Math.exp(-step*35))*step);
+   v+=.38*kick;
+   const snarePhase=(t%(beat*2))-beat;
+   if(snarePhase>=0)v+=.11*Math.sin(2*Math.PI*170*snarePhase)*Math.exp(-snarePhase*18);
+   const hat=Math.exp(-step*100)*(Math.sin(2*Math.PI*7100*t)+.4*Math.sin(2*Math.PI*9300*t));
+   v+=.035*hat;
+  }else{
+   const dur=Math.min(1.8,seconds),env=Math.exp(-t*4)*Math.min(1,t*80);
+   const f0=kind==='whoosh'?180:kind==='impact'?72:kind==='pop'?640:440;
+   const sweep=kind==='whoosh'?t*900:kind==='impact'?-t*100:0;
+   v=.35*env*(Math.sin(2*Math.PI*(f0+sweep)*t)+.35*Math.sin(2*Math.PI*(f0*1.51+sweep)*t));
+   if(kind==='whoosh')v+=.12*env*(Math.random()*2-1);
+  }
+  const fade=Math.min(1,i/(rate*.04),(frames-i)/(rate*.04));
+  const sample=Math.max(-1,Math.min(1,v*fade*.75));
+  view.setInt16(44+i*2,Math.round(sample*32767),true);
+ }
+ return new File([buffer],name,{type:'audio/wav'});
+}
 function refreshVisionImages(){
  const picker=$('vision-image');if(!picker)return;const previous=picker.value;picker.replaceChildren();
  const images=assets.map((asset,index)=>({asset,index})).filter(x=>x.asset.file.type.startsWith('image/'));
@@ -560,7 +594,18 @@ $('auto-edit').addEventListener('click', async () => {
    const voiceBlob=await tts.blob();
    if(voiceBlob.size){addAssets([new File([voiceBlob],'Voix-off-MONTAGE-AI.mp3',{type:'audio/mpeg'})]);generatedVoiceIndex=assets.findIndex(a=>a.file.name==='Voix-off-MONTAGE-AI.mp3');}
   }
-  audioItems=edl.audio.filter(x=>['music','sfx','voiceover'].includes(String(x.type||'').toLowerCase())).map(x=>({assetIndex:String(x.type).toLowerCase()==='voiceover'?generatedVoiceIndex:assets.findIndex(a=>a.file.type.startsWith('audio/')&&a.file.name.toLowerCase().includes(String(x.description||'').toLowerCase())),at:Number(x.at)||0,duration:Number(x.duration)||5,volume:Number(x.volume??.25),description:String(x.description||x.type||'Audio suggéré'),type:x.type||'sfx'})).filter(x=>x.assetIndex>=0);
+  const generatedAudioByEvent=new Map();
+  for(let ai=0;ai<edl.audio.length;ai++){
+   const event=edl.audio[ai],type=String(event.type||'').toLowerCase(),description=String(event.description||type);
+   if(type==='music'&&!assets.some(a=>a.file.type.startsWith('audio/')&&/music|musique|background|fond sonore/i.test(a.file.name))){
+    say('Création d’une musique originale en local…');
+    const file=makeProceduralWav('music',19.2,'MONTAGE-AI-musique-originale.wav');addAssets([file]);generatedAudioByEvent.set(ai,{assetIndex:assets.findIndex(a=>a.file.name===file.name),loop:true});
+   }else if(type==='sfx'){
+    const kind=/whoosh|transition|balayage/i.test(description)?'whoosh':/impact|boom|choc/i.test(description)?'impact':/pop|click|notification/i.test(description)?'pop':'tone';
+    const file=makeProceduralWav(kind,1.8,'MONTAGE-AI-effet-'+ai+'.wav');addAssets([file]);generatedAudioByEvent.set(ai,{assetIndex:assets.findIndex(a=>a.file.name===file.name),loop:false});
+   }
+  }
+  audioItems=edl.audio.filter(x=>['music','sfx','voiceover'].includes(String(x.type||'').toLowerCase())).map((x,index)=>{const eventIndex=edl.audio.indexOf(x),generated=generatedAudioByEvent.get(eventIndex);return {assetIndex:String(x.type).toLowerCase()==='voiceover'?generatedVoiceIndex:generated?.assetIndex??assets.findIndex(a=>a.file.type.startsWith('audio/')&&a.file.name.toLowerCase().includes(String(x.description||'').toLowerCase())),loop:Boolean(generated?.loop),at:Number(x.at)||0,duration:Number(x.duration)||5,volume:Number(x.volume??(String(x.type).toLowerCase()==='music'?.16:.3)),description:String(x.description||x.type||'Audio suggéré'),type:x.type||'sfx'};}).filter(x=>x.assetIndex>=0);
   titleItem=titleItems[0]||null;selectedClip=0;selectedKind='clip';selectedAudio=-1;
   renderLists();renderStudio();if(clips.length)selectClip(0);
   say('Plan appliqué · '+clips.length+' segments · '+titleItems.length+' titres · '+zoomItems.length+' zooms. Préparation de l’export MP4…');
