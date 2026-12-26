@@ -383,3 +383,68 @@ $('email-auth-form').onsubmit=async e=>{
 };
 setAuthMode('login');
 refreshGoogleSession();
+
+
+// --- Pipeline automatique : analyse disponible, plan IA, application et export ---
+$('auto-edit').addEventListener('click', async () => {
+ const button=$('auto-edit'), status=$('auto-edit-status');
+ if(busy)return;
+ if(!clips.length){status.textContent='Ajoute au moins une vidéo avant de lancer le montage.';status.classList.remove('hidden');return;}
+ const base=getWorkerBase();
+ button.disabled=true;status.classList.remove('hidden');
+ const say=(message)=>{status.textContent=message;progress(2,'Création automatique du montage',message);};
+ const sourceClips=[...clips];
+ try{
+  lastVisionFindings=[];
+  // Analyse visuelle légère actuelle : quelques images repères par clip.
+  for(let i=0;i<sourceClips.length;i++){
+   const clip=sourceClips[i],start=Math.max(0,Number(clip.in)||0),end=Math.min(clip.duration,Number(clip.out)||clip.duration);
+   const count=Math.min(4,Math.max(1,Math.ceil((end-start)/30)));
+   for(let f=0;f<count;f++){
+    const at=start+(count===1?(end-start)/2:(f/(count-1))*(end-start));
+    say('Analyse visuelle · '+clip.file.name+' · '+Math.round(at)+' s');
+    const frame=await captureVideoFrame(clip.file,at);
+    if(!frame)continue;
+    const form=new FormData();form.append('file',frame,'auto-frame-'+i+'-'+f+'.jpg');
+    form.append('question','Décris factuellement les personnes, actions, réactions visibles, changements de scène et détails utiles au montage vidéo. Ne devine pas les paroles.');
+    const response=await fetch(base+'/vision/analyze',{method:'POST',body:form});
+    const data=await readWorkerResponse(response);
+    lastVisionFindings.push({clip_index:i,clip_name:clip.file.name,time_seconds:Number(at.toFixed(2)),visual_description:data.answer});
+   }
+  }
+  // Transcription automatique des pistes audio déjà importées dans la bibliothèque.
+  lastTranscriptSegments=[];
+  const audioAssets=assets.filter(a=>a.file.type.startsWith('audio/'));
+  for(const entry of audioAssets){
+   if(entry.file.size>20*1024*1024){say('Transcription ignorée pour '+entry.file.name+' : limite gratuite actuelle de 20 Mo.');continue;}
+   say('Transcription Whisper · '+entry.file.name);
+   const form=new FormData();form.append('file',entry.file,entry.file.name);
+   const response=await fetch(base+'/whisper/transcribe',{method:'POST',body:form});
+   const data=await readWorkerResponse(response);
+   if(Array.isArray(data.segments))lastTranscriptSegments.push(...data.segments.map(x=>({start:Number(x.start)||0,end:Number(x.end)||0,text:String(x.text||'')})));
+  }
+  const prompt=$('ai-prompt').value.trim()||'Crée un montage de divertissement YouTube rythmé et cohérent. Garde les meilleures réactions, punchlines et moments forts, respecte le contexte des phrases et évite les coupes arbitraires.';
+  const media=sourceClips.map((c,i)=>({ordre:i+1,nom:c.file.name,duree_secondes:Number((c.out-c.in).toFixed(2)),debut:Number(c.in.toFixed(2)),fin:Number(c.out.toFixed(2))}));
+  const resources=assets.map(a=>({nom:a.file.name,type:a.file.type,taille_mo:Number((a.file.size/1048576).toFixed(1))}));
+  say('L’IA construit le découpage, les titres, les zooms et les pistes audio…');
+  const response=await fetch(base+'/plan/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,style:$('ai-style').value,clips:media,resources,transcript:lastTranscriptSegments,visual_findings:lastVisionFindings})});
+  const data=await readWorkerResponse(response);let edl=data.plan;
+  if(typeof edl==='string')edl=JSON.parse(edl.replace(/^\x60{3}(?:json)?\s*/i,'').replace(/\s*\x60{3}$/,'').trim());
+  if(!edl||!Array.isArray(edl.cuts)||!Array.isArray(edl.titles)||!Array.isArray(edl.zooms)||!Array.isArray(edl.audio))throw new Error('Le plan IA reçu est incomplet.');
+  edl.cuts=edl.cuts.filter(c=>{const i=Number(c.clip_index),x=Number(c.source_in),y=Number(c.source_out);return Number.isInteger(i)&&i>=0&&i<sourceClips.length&&Number.isFinite(x)&&Number.isFinite(y)&&x>=sourceClips[i].in&&y<=sourceClips[i].out&&y>x+.1;});
+  if(!edl.cuts.length)throw new Error('Le plan IA ne contient aucune coupe valide. Aucun export lancé.');
+  // Appliquer les décisions du modèle à la timeline, sans modifier les fichiers sources.
+  clips=edl.cuts.map(c=>({...sourceClips[Number(c.clip_index)],in:Number(c.source_in),out:Number(c.source_out)}));
+  titleItems=edl.titles.filter(t=>String(t.text||'').trim()&&Number(t.duration)>0).map(t=>({...t,size:t.style==='subtitle'?26:t.style==='meme'?48:38,color:'#ffffff',position:'center'}));
+  zoomItems=edl.zooms.filter(z=>Number(z.duration)>0&&Number(z.strength)>1).map(z=>({...z}));
+  audioItems=edl.audio.filter(x=>['music','sfx','voiceover'].includes(String(x.type||'').toLowerCase())).map(x=>({assetIndex:-1,at:Number(x.at)||0,duration:Number(x.duration)||5,volume:Number(x.volume??.25),description:String(x.description||x.type||'Audio suggéré'),type:x.type||'sfx'}));
+  titleItem=titleItems[0]||null;selectedClip=0;selectedKind='clip';selectedAudio=-1;
+  renderLists();renderStudio();if(clips.length)selectClip(0);
+  say('Plan appliqué · '+clips.length+' segments · '+titleItems.length+' titres · '+zoomItems.length+' zooms. Préparation de l’export MP4…');
+  // render() gère lui-même le verrou busy, le moteur FFmpeg et le lien de téléchargement.
+  await render();
+  if(!$('result').classList.contains('hidden'))say('Montage exporté. Prévisualise-le puis télécharge le MP4 dans la section Export.');
+  else throw new Error($('error').textContent||'Le rendu MP4 a échoué.');
+ }catch(e){status.textContent='Montage automatique interrompu : '+(e?.message||e)+'\nLes quotas gratuits et la mémoire du Chromebook peuvent limiter les longues vidéos. Les fichiers vidéo restent sur ton appareil.';status.classList.remove('hidden');}
+ finally{button.disabled=false;}
+});
