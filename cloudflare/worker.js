@@ -238,14 +238,16 @@ export default {
         return fail("Seuls les fichiers hébergés sur pixabay.com sont autorisés.", 400, origin);
       }
       try {
-        const upstream = await fetch(target.toString(), { headers: { "Accept": "image/*" } });
+        const upstream = await fetch(target.toString(), { headers: { "Accept": "image/*,video/mp4" } });
         if (!upstream.ok) return fail("Téléchargement Pixabay indisponible (HTTP " + upstream.status + ").", 502, origin);
-        const type = upstream.headers.get("Content-Type") || "";
+        const type = (upstream.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+        const allowed = type.startsWith("image/") || type === "video/mp4" || type === "video/webm";
+        if (!allowed) return fail("Format Pixabay non pris en charge.", 415, origin);
+        const maxBytes = type.startsWith("image/") ? 8 * 1024 * 1024 : 25 * 1024 * 1024;
         const length = Number(upstream.headers.get("Content-Length") || 0);
-        if (!type.toLowerCase().startsWith("image/")) return fail("Le résultat Pixabay n'est pas une image.", 415, origin);
-        if (length > 8 * 1024 * 1024) return fail("Image trop volumineuse (limite 8 Mo).", 413, origin);
+        if (length > maxBytes) return fail("Média Pixabay trop volumineux pour un Chromebook (limite " + Math.round(maxBytes/1048576) + " Mo).", 413, origin);
         const bytes = await upstream.arrayBuffer();
-        if (bytes.byteLength > 8 * 1024 * 1024) return fail("Image trop volumineuse (limite 8 Mo).", 413, origin);
+        if (bytes.byteLength > maxBytes) return fail("Média Pixabay trop volumineux pour un Chromebook.", 413, origin);
         return new Response(bytes, { status: 200, headers: { ...cors(origin), "Content-Type": type, "Cache-Control": "public, max-age=86400" } });
       } catch (e) {
         return fail("Erreur de téléchargement Pixabay : " + String(e?.message || e).slice(0, 250), 502, origin);
