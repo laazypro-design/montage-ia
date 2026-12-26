@@ -107,14 +107,17 @@ async function render(){
   const visualBase=names.length,visualInputs=[];
   for(let vi=0;vi<autoVisualItems.length;vi++){
    const item=autoVisualItems[vi],asset=assets[item.assetIndex];
-   if(!asset||!asset.file.type.startsWith('image/'))continue;
+   if(!asset||(!asset.file.type.startsWith('image/')&&!asset.file.type.startsWith('video/')))continue;
    const ext=(asset.file.name.split('.').pop()||'jpg').toLowerCase().replace(/[^a-z0-9]/g,'')||'jpg',name='visual'+vi+'.'+ext;
    await ffmpeg.writeFile(name,new Uint8Array(await asset.file.arrayBuffer()));
-   args.push('-loop','1','-t',String(Math.max(.1,total)),'-i',name);names.push(name);visualInputs.push({inputIndex:names.length-1,item});
+   if(asset.file.type.startsWith('video/'))args.push('-stream_loop','-1','-i',name);
+   else args.push('-loop','1','-t',String(Math.max(.1,total)),'-i',name);
+   names.push(name);visualInputs.push({inputIndex:names.length-1,item,isVideo:asset.file.type.startsWith('video/')});
   }
   visualInputs.forEach((entry,i)=>{
    const next='vvisual'+i,at=Math.max(0,Number(entry.item.at)||0),end=at+Math.max(.5,Number(entry.item.duration)||3);
-   graph.push('['+entry.inputIndex+':v]scale=iw*0.34:-1,format=rgba,colorchannelmixer=aa=0.96[visualsrc'+i+']');
+   if(entry.isVideo)graph.push('['+entry.inputIndex+':v]trim=duration='+Math.max(.5,Number(entry.item.duration)||3).toFixed(3)+',setpts=PTS-STARTPTS,scale=iw*0.34:-1,format=rgba,colorchannelmixer=aa=0.96[visualsrc'+i+']');
+   else graph.push('['+entry.inputIndex+':v]scale=iw*0.34:-1,format=rgba,colorchannelmixer=aa=0.96[visualsrc'+i+']');
    graph.push('['+videoLabel+'][visualsrc'+i+']overlay=W-w-24:H-h-24:enable=\'between(t,'+at.toFixed(3)+','+end.toFixed(3)+')\'['+next+']');videoLabel=next;
   });
   let audioLabel='outa';
@@ -584,18 +587,25 @@ $('auto-edit').addEventListener('click', async () => {
    const request=visualRequests[vi],query=String(request.query||'').trim().slice(0,90);
    if(!query)continue;
    say('Pixabay · recherche d’une illustration : '+query);
-   const search=await fetch(base+'/pixabay/search?q='+encodeURIComponent(query)+'&media=image&per_page=5');
-   const found=await readWorkerResponse(search),candidate=found.results?.[0];
-   if(!candidate)continue;
    try{
+    // Priorité aux plans vidéo courts; repli sur une image si aucune vidéo légère n'est disponible.
+    let candidate=null;
+    for(const mediaType of ['video','image']){
+     const search=await fetch(base+'/pixabay/search?q='+encodeURIComponent(query)+'&media='+mediaType+'&per_page=5');
+     const found=await readWorkerResponse(search);candidate=found.results?.find(x=>x.media_url);
+     if(candidate)break;
+    }
+    if(!candidate)continue;
     const media=await fetch(base+'/pixabay/download?url='+encodeURIComponent(candidate.media_url));
     if(!media.ok)continue;
     const blob=await media.blob();
-    if(!blob.type.startsWith('image/')||blob.size>8*1024*1024)continue;
-    const file=new File([blob],'Pixabay-'+candidate.id+'.jpg',{type:blob.type});
+    const isImage=blob.type.startsWith('image/'),isVideo=blob.type==='video/mp4'||blob.type==='video/webm';
+    if((!isImage&&!isVideo)||blob.size>(isImage?8:25)*1024*1024)continue;
+    const ext=isVideo?(blob.type==='video/webm'?'webm':'mp4'):(blob.type.split('/')[1]||'jpg');
+    const file=new File([blob],'Pixabay-'+candidate.id+'.'+ext,{type:blob.type});
     addAssets([file]);
     const assetIndex=assets.findIndex(a=>a.file.name===file.name&&a.file.size===file.size);
-    if(assetIndex>=0)autoVisualItems.push({assetIndex,at:Number(request.at)||0,duration:Math.min(12,Math.max(2,Number(request.duration)||4)),source_url:candidate.source_url,creator:candidate.creator});
+    if(assetIndex>=0)autoVisualItems.push({assetIndex,media_type:isVideo?'video':'image',at:Number(request.at)||0,duration:Math.min(12,Math.max(2,Number(request.duration)||4)),source_url:candidate.source_url,creator:candidate.creator});
    }catch(e){console.warn('Import Pixabay ignoré:',e);}
   }
   // Générer réellement la voix off si le modèle a fourni un script exploitable.
