@@ -238,6 +238,52 @@ async function captureVideoFrame(file,timeSeconds,maxWidth=640){
   URL.revokeObjectURL(url);
  }
 }
+async function scanPresentedFrames(file,startSeconds,endSeconds,onProgress){
+ const url=URL.createObjectURL(file),video=document.createElement('video'),canvas=document.createElement('canvas');
+ canvas.width=160;canvas.height=90;
+ const ctx=canvas.getContext('2d',{willReadFrequently:true});
+ let previous=null,processed=0,dropped=0,lastPresented=null,lastEvent=-Infinity;
+ const events=[];
+ try{
+  video.preload='auto';video.muted=true;video.playsInline=true;video.src=url;
+  await new Promise((resolve,reject)=>{video.onloadedmetadata=resolve;video.onerror=()=>reject(new Error('Vidéo illisible : '+file.name));});
+  const fps=Number(video.getVideoPlaybackQuality?.().totalVideoFrames)>0?null:null;
+  const start=Math.max(0,Math.min(video.duration-.05,startSeconds)),end=Math.max(start,Math.min(video.duration,endSeconds));
+  video.currentTime=start;
+  await new Promise((resolve,reject)=>{video.onseeked=resolve;video.onerror=()=>reject(new Error('Position vidéo inaccessible : '+file.name));});
+  if(typeof video.requestVideoFrameCallback!=='function')throw new Error('Ce navigateur ne permet pas le suivi image par image. Utilise Chrome à jour.');
+  await video.play();
+  await new Promise((resolve,reject)=>{
+   let callbackId;
+   const timeout=setTimeout(()=>{if(callbackId)video.cancelVideoFrameCallback(callbackId);reject(new Error('Analyse image par image interrompue (délai dépassé).'));},Math.max(120000,(end-start)*1800));
+   const finish=()=>{clearTimeout(timeout);if(callbackId)video.cancelVideoFrameCallback(callbackId);resolve();};
+   const tick=(_now,meta)=>{
+    const t=Number(meta.mediaTime)||0;
+    if(t>=end){finish();return;}
+    ctx.drawImage(video,0,0,160,90);
+    const pixels=ctx.getImageData(0,0,160,90).data;
+    if(previous){
+     let sum=0;
+     for(let p=0;p<pixels.length;p+=4)sum+=Math.abs(pixels[p]-previous[p])+Math.abs(pixels[p+1]-previous[p+1])+Math.abs(pixels[p+2]-previous[p+2]);
+     const diff=sum/(160*90*3);
+     if(diff>22&&t-lastEvent>0.6){events.push({time_seconds:Number(t.toFixed(2)),change_score:Number(diff.toFixed(1))});lastEvent=t;}
+    }
+    previous=pixels;processed++;
+    const presented=Number(meta.presentedFrames);
+    if(lastPresented!==null&&Number.isFinite(presented)&&presented-lastPresented>1)dropped+=presented-lastPresented-1;
+    if(Number.isFinite(presented))lastPresented=presented;
+    if(processed%30===0)onProgress?.({processed,time:t,events:events.length,dropped});
+    if(t>=end-.03){finish();return;}
+    callbackId=video.requestVideoFrameCallback(tick);
+   };
+   callbackId=video.requestVideoFrameCallback(tick);
+   video.onended=finish;
+  });
+  return {frames_processed:processed,frames_dropped:dropped,scene_change_candidates:events.slice(0,160),method:'local-presented-frame-difference-160x90'};
+ }finally{
+  video.pause();video.removeAttribute('src');video.load();canvas.width=1;canvas.height=1;URL.revokeObjectURL(url);
+ }
+}
 let lastVisionFindings=[];
 $('vision-video-analyze').onclick=async()=>{
  getWorkerBase();const button=$('vision-video-analyze'),box=$('vision-video-result');
@@ -283,7 +329,7 @@ $('ask-gemini').onclick=async()=>{
  const media=clips.map((c,i)=>({ordre:i+1,nom:c.file.name,duree_secondes:Number((c.out-c.in).toFixed(1)),debut:Number(c.in.toFixed(1)),fin:Number(c.out.toFixed(1))}));
  const resources=assets.map(a=>({nom:a.file.name,type:a.file.type,taille_mo:Number((a.file.size/1048576).toFixed(1))}));
  try{
-  const response=await fetch(workerBase+'/plan/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,style:$('ai-style').value,clips:media,resources,transcript:lastTranscriptSegments,visual_findings:lastVisionFindings})});
+  const response=await fetch(workerBase+'/plan/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,style:$('ai-style').value,clips:media,resources,transcript:lastTranscriptSegments,visual_findings:lastVisionFindings,visual_scan:localVisualScans})});
   const data=await readWorkerResponse(response);
   let edl=data.plan;
   if(typeof edl==='string'){edl=edl.replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'').trim();edl=JSON.parse(edl);}
@@ -410,21 +456,15 @@ $('auto-edit').addEventListener('click', async () => {
  const sourceClips=[...clips];
  try{
   lastVisionFindings=[];
-  // Analyse visuelle légère actuelle : quelques images repères par clip.
+  const localVisualScans=[];
+  // Parcourt chaque image présentée par le décodeur, sans conserver les images en mémoire.
   for(let i=0;i<sourceClips.length;i++){
    const clip=sourceClips[i],start=Math.max(0,Number(clip.in)||0),end=Math.min(clip.duration,Number(clip.out)||clip.duration);
-   const count=Math.min(4,Math.max(1,Math.ceil((end-start)/30)));
-   for(let f=0;f<count;f++){
-    const at=start+(count===1?(end-start)/2:(f/(count-1))*(end-start));
-    say('Analyse visuelle · '+clip.file.name+' · '+Math.round(at)+' s');
-    const frame=await captureVideoFrame(clip.file,at);
-    if(!frame)continue;
-    const form=new FormData();form.append('file',frame,'auto-frame-'+i+'-'+f+'.jpg');
-    form.append('question','Décris factuellement les personnes, actions, réactions visibles, changements de scène et détails utiles au montage vidéo. Ne devine pas les paroles.');
-    const response=await fetch(base+'/vision/analyze',{method:'POST',body:form});
-    const data=await readWorkerResponse(response);
-    lastVisionFindings.push({clip_index:i,clip_name:clip.file.name,time_seconds:Number(at.toFixed(2)),visual_description:data.answer});
-   }
+   say('Analyse locale image par image · '+clip.file.name+' · lecture en temps réel');
+   const scan=await scanPresentedFrames(clip.file,start,end,p=>say('Analyse locale · '+clip.file.name+' · '+p.processed+' images traitées · '+p.events+' changements possibles'));
+   localVisualScans.push({clip_index:i,clip_name:clip.file.name,...scan});
+   lastVisionFindings.push({clip_index:i,clip_name:clip.file.name,visual_description:'Analyse locale de '+scan.frames_processed+' images présentées. '+scan.scene_change_candidates.length+' changements visuels candidats. Aucune reconnaissance sémantique IA effectuée sur chaque image.'});
+   if(scan.frames_dropped>0)say('Attention : le navigateur a sauté '+scan.frames_dropped+' images pendant '+clip.file.name+'. Le scan couvre les images présentées, pas toutes les images encodées.');
   }
   // Transcrire aussi l'audio intégré aux vidéos : extraction locale en petits blocs MP3,
   // puis Whisper. Un seul fichier temporaire est conservé à la fois dans FFmpeg.
