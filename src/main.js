@@ -97,7 +97,7 @@ async function render(){
    const item=audioItems[ai],asset=assets[item.assetIndex];if(!asset||!asset.file.type.startsWith('audio/'))continue;
    const ext=(asset.file.name.split('.').pop()||'mp3').toLowerCase().replace(/[^a-z0-9]/g,'')||'mp3',name='audio'+ai+'.'+ext;
    await ffmpeg.writeFile(name,new Uint8Array(await asset.file.arrayBuffer()));names.push(name);
-   const inputIndex=names.length-1;if(item.loop)args.splice(args.length-1,0,'-stream_loop','-1');args.push('-i',name);audioInputs.push({inputIndex,item});
+   const inputIndex=names.length-1;if(item.loop)args.push('-stream_loop','-1');args.push('-i',name);audioInputs.push({inputIndex,item});
   }
   const titleBase=names.length;
   titleInputs.forEach((t,i)=>{args.push('-loop','1','-t',String(Math.max(.1,total)),'-i',t.name);names.push(t.name);});
