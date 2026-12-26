@@ -213,7 +213,7 @@ function makeProceduralWav(kind,seconds,name){
  const rate=22050,frames=Math.max(1,Math.floor(rate*seconds)),buffer=new ArrayBuffer(44+frames*2),view=new DataView(buffer);
  const write=(o,t)=>{for(let i=0;i<t.length;i++)view.setUint8(o+i,t.charCodeAt(i));};
  write(0,'RIFF');view.setUint32(4,36+frames*2,true);write(8,'WAVE');write(12,'fmt ');view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);view.setUint32(24,rate,true);view.setUint32(28,rate*2,true);view.setUint16(32,2,true);view.setUint16(34,16,true);write(36,'data');view.setUint32(40,frames*2,true);
- const beat=60/104,bar=beat*4;
+ const beat=60/100,bar=beat*4;
  for(let i=0;i<frames;i++){
   const t=i/rate,phase=t%bar,step=t%beat;
   let v=0;
@@ -608,6 +608,7 @@ $('auto-edit').addEventListener('click', async () => {
    const voiceBlob=await tts.blob();
    if(voiceBlob.size){addAssets([new File([voiceBlob],'Voix-off-MONTAGE-AI.mp3',{type:'audio/mpeg'})]);generatedVoiceIndex=assets.findIndex(a=>a.file.name==='Voix-off-MONTAGE-AI.mp3');}
   }
+  if(!edl.audio.some(x=>String(x.type||'').toLowerCase()==='music')){const timelineDuration=edl.cuts.reduce((sum,c)=>sum+Number(c.source_out)-Number(c.source_in),0);edl.audio.push({type:'music',at:0,duration:timelineDuration,description:'Musique de fond originale générée localement',volume:.14});}
   const generatedAudioByEvent=new Map();
   for(let ai=0;ai<edl.audio.length;ai++){
    const event=edl.audio[ai],type=String(event.type||'').toLowerCase(),description=String(event.description||type);
