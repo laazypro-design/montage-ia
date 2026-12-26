@@ -247,7 +247,6 @@ async function scanPresentedFrames(file,startSeconds,endSeconds,onProgress){
  try{
   video.preload='auto';video.muted=true;video.playsInline=true;video.src=url;
   await new Promise((resolve,reject)=>{video.onloadedmetadata=resolve;video.onerror=()=>reject(new Error('Vidéo illisible : '+file.name));});
-  const fps=Number(video.getVideoPlaybackQuality?.().totalVideoFrames)>0?null:null;
   const start=Math.max(0,Math.min(video.duration-.05,startSeconds)),end=Math.max(start,Math.min(video.duration,endSeconds));
   video.currentTime=start;
   await new Promise((resolve,reject)=>{video.onseeked=resolve;video.onerror=()=>reject(new Error('Position vidéo inaccessible : '+file.name));});
@@ -461,7 +460,7 @@ $('auto-edit').addEventListener('click', async () => {
   for(let i=0;i<sourceClips.length;i++){
    const clip=sourceClips[i],start=Math.max(0,Number(clip.in)||0),end=Math.min(clip.duration,Number(clip.out)||clip.duration);
    say('Analyse locale image par image · '+clip.file.name+' · lecture en temps réel');
-   const scan=await scanPresentedFrames(clip.file,start,end,p=>say('Analyse locale · '+clip.file.name+' · '+p.processed+' images traitées · '+p.events+' changements possibles'));
+   const scan=await scanPresentedFrames(clip.file,start,end,p=>say('Analyse locale · '+clip.file.name+' · '+p.processed+' images décodées présentées · '+p.events+' changements possibles · '+p.dropped+' sautées'));
    localVisualScans.push({clip_index:i,clip_name:clip.file.name,...scan});
    lastVisionFindings.push({clip_index:i,clip_name:clip.file.name,visual_description:'Analyse locale de '+scan.frames_processed+' images présentées. '+scan.scene_change_candidates.length+' changements visuels candidats. Aucune reconnaissance sémantique IA effectuée sur chaque image.'});
    if(scan.frames_dropped>0)say('Attention : le navigateur a sauté '+scan.frames_dropped+' images pendant '+clip.file.name+'. Le scan couvre les images présentées, pas toutes les images encodées.');
@@ -503,7 +502,7 @@ $('auto-edit').addEventListener('click', async () => {
   const media=sourceClips.map((c,i)=>({ordre:i+1,nom:c.file.name,duree_secondes:Number((c.out-c.in).toFixed(2)),debut:Number(c.in.toFixed(2)),fin:Number(c.out.toFixed(2))}));
   const resources=assets.map(a=>({nom:a.file.name,type:a.file.type,taille_mo:Number((a.file.size/1048576).toFixed(1))}));
   say('L’IA construit le découpage, les titres, les zooms et les pistes audio…');
-  const response=await fetch(base+'/plan/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,style:$('ai-style').value,clips:media,resources,transcript:lastTranscriptSegments,visual_findings:lastVisionFindings})});
+  const response=await fetch(base+'/plan/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,style:$('ai-style').value,clips:media,resources,transcript:lastTranscriptSegments,visual_findings:lastVisionFindings,visual_scan:localVisualScans})});
   const data=await readWorkerResponse(response);let edl=data.plan;
   if(typeof edl==='string')edl=JSON.parse(edl.replace(/^\x60{3}(?:json)?\s*/i,'').replace(/\s*\x60{3}$/,'').trim());
   if(!edl||!Array.isArray(edl.cuts)||!Array.isArray(edl.titles)||!Array.isArray(edl.zooms)||!Array.isArray(edl.audio))throw new Error('Le plan IA reçu est incomplet.');
