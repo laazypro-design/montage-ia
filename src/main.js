@@ -521,7 +521,7 @@ $('auto-edit').addEventListener('click', async () => {
     if(Number(segment.clip_index)!==clipIndex||captionCount>=120)continue;
     const segStart=Number(segment.start),segEnd=Number(segment.end),start=Math.max(sourceIn,segStart),end=Math.min(sourceOut,segEnd);
     if(!Number.isFinite(start)||!Number.isFinite(end)||end-start<0.18)continue;
-    const text=String(segment.text||'').replace(/\\s+/g,' ').trim().slice(0,100);
+    const text=String(segment.text||'').replace(/\s+/g,' ').trim().slice(0,100);
     if(!text)continue;
     titleItems.push({at:timelineOffset+(start-sourceIn),duration:Math.min(4,Math.max(.7,end-start)),text,size:25,color:'#ffffff',position:'bottom',style:'subtitle'});
     captionCount++;
