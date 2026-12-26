@@ -238,7 +238,7 @@ export default {
         return fail("Seuls les fichiers hébergés sur pixabay.com sont autorisés.", 400, origin);
       }
       try {
-        const upstream = await fetch(target.toString(), { headers: { "Accept": "image/*,video/mp4" } });
+        const upstream = await fetch(target.toString(), { redirect: "error", headers: { "Accept": "image/*,video/mp4" } });
         if (!upstream.ok) return fail("Téléchargement Pixabay indisponible (HTTP " + upstream.status + ").", 502, origin);
         const type = (upstream.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
         const allowed = type.startsWith("image/") || type === "video/mp4" || type === "video/webm";
