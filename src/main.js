@@ -121,7 +121,7 @@ async function render(){
    graph.push('['+videoLabel+'][visualsrc'+i+']overlay=W-w-24:H-h-24:enable=\'between(t,'+at.toFixed(3)+','+end.toFixed(3)+')\'['+next+']');videoLabel=next;
   });
   let audioLabel='outa';
-  audioInputs.forEach((entry,i)=>{const label='music'+i,at=Math.max(0,Number(entry.item.at)||0),dur=Math.max(.1,Number(entry.item.duration)||total),vol=Math.max(0,Math.min(2,Number(entry.item.volume??.35)));graph.push('['+entry.inputIndex+':a]atrim=duration='+dur.toFixed(3)+',asetpts=PTS-STARTPTS,volume='+vol+',adelay='+Math.round(at*1000)+'|'+Math.round(at*1000)+'['+label+']');});
+  audioInputs.forEach((entry,i)=>{const label='music'+i,at=Math.max(0,Number(entry.item.at)||0),dur=Math.max(.1,Number(entry.item.duration)||total),vol=Math.max(0,Math.min(2,Number(entry.item.volume??.35)));const fadeIn=Math.min(.25,dur/4),fadeOut=Math.min(.45,dur/3),fadeStart=Math.max(fadeIn,dur-fadeOut);graph.push('['+entry.inputIndex+':a]atrim=duration='+dur.toFixed(3)+',asetpts=PTS-STARTPTS,volume='+vol+',afade=t=in:st=0:d='+fadeIn.toFixed(3)+',afade=t=out:st='+fadeStart.toFixed(3)+':d='+fadeOut.toFixed(3)+',adelay='+Math.round(at*1000)+'|'+Math.round(at*1000)+'['+label+']');});
   if(audioInputs.length){graph.push('[outa]anull[abase0]');const mix=['[abase0]',...audioInputs.map((_,i)=>'[music'+i+']')].join('')+'amix=inputs='+(audioInputs.length+1)+':duration=first:dropout_transition=2[mixed]';graph.push(mix);audioLabel='mixed';}
   args.push('-filter_complex',graph.join(';'),'-map','['+videoLabel+']','-map','['+audioLabel+']','-c:v','libx264','-preset','ultrafast','-crf',$('quality').value,'-threads','1','-pix_fmt','yuv420p','-c:a','aac','-b:a',$('audio-bitrate').value,'-movflags','+faststart',outName);
   ffmpeg.on('progress',onProgress);progress(36,'Encodage vidéo…','Le pourcentage peut rester stable pendant un calcul lourd sur Chromebook. Délai maximal : 8 minutes.');const code=await execTimed(args,'Encodage vidéo',480000);if(code!==0)throw new Error('Rendu impossible. Réduis la résolution ou la durée des clips.');
@@ -212,6 +212,14 @@ function addAssets(fileList){for(const file of [...fileList]){if(assets.some(a=>
 
 // Génération audio locale gratuite : boucle musicale synthétique et bruitages courts.
 // Aucun service externe ni fichier protégé n'est utilisé.
+async function getAudioDuration(file){
+ const url=URL.createObjectURL(file),audio=new Audio();
+ try{return await new Promise(resolve=>{
+  let settled=false;const done=value=>{if(settled)return;settled=true;audio.removeAttribute('src');audio.load();resolve(value);};
+  audio.preload='metadata';audio.onloadedmetadata=()=>done(Number.isFinite(audio.duration)?audio.duration:0);audio.onerror=()=>done(0);audio.src=url;
+  setTimeout(()=>done(0),10000);
+ });}finally{URL.revokeObjectURL(url);}
+}
 function makeProceduralWav(kind,seconds,name){
  const rate=22050,frames=Math.max(1,Math.floor(rate*seconds)),buffer=new ArrayBuffer(44+frames*2),view=new DataView(buffer);
  const write=(o,t)=>{for(let i=0;i<t.length;i++)view.setUint8(o+i,t.charCodeAt(i));};
@@ -606,6 +614,7 @@ $('auto-edit').addEventListener('click', async () => {
     addAssets([file]);
     const assetIndex=assets.findIndex(a=>a.file.name===file.name&&a.file.size===file.size);
     if(assetIndex>=0)autoVisualItems.push({assetIndex,media_type:isVideo?'video':'image',at:Number(request.at)||0,duration:Math.min(12,Math.max(2,Number(request.duration)||4)),source_url:candidate.source_url,creator:candidate.creator});
+    if(assetIndex>=0&&candidate.creator)titleItems.push({at:Number(request.at)||0,duration:3,text:'Illustration : Pixabay · '+String(candidate.creator).slice(0,40),size:17,color:'#ffffff',position:'bottom',style:'subtitle'});
    }catch(e){console.warn('Import Pixabay ignoré:',e);}
   }
   // Générer réellement la voix off si le modèle a fourni un script exploitable.
@@ -616,7 +625,15 @@ $('auto-edit').addEventListener('click', async () => {
    const tts=await fetch(base+'/elevenlabs/tts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:voiceScript})});
    if(!tts.ok)await readWorkerResponse(tts);
    const voiceBlob=await tts.blob();
-   if(voiceBlob.size){addAssets([new File([voiceBlob],'Voix-off-MONTAGE-AI.mp3',{type:'audio/mpeg'})]);generatedVoiceIndex=assets.findIndex(a=>a.file.name==='Voix-off-MONTAGE-AI.mp3');}
+   if(voiceBlob.size){
+    const voiceFile=new File([voiceBlob],'Voix-off-MONTAGE-AI.mp3',{type:'audio/mpeg'});
+    addAssets([voiceFile]);generatedVoiceIndex=assets.findIndex(a=>a.file.name==='Voix-off-MONTAGE-AI.mp3');
+    const voiceDuration=await getAudioDuration(voiceFile);
+    let voiceEvent=edl.audio.find(x=>String(x.type||'').toLowerCase()==='voiceover');
+    if(!voiceEvent){voiceEvent={type:'voiceover',at:0,duration:voiceDuration||20,description:'Narration ElevenLabs',volume:.9};edl.audio.push(voiceEvent);}
+    voiceEvent.duration=voiceDuration>0?voiceDuration:Number(voiceEvent.duration)||20;
+    voiceEvent.volume=Math.min(1,Math.max(.65,Number(voiceEvent.volume)||.9));
+   }
   }
   if(!edl.audio.some(x=>String(x.type||'').toLowerCase()==='music')){const timelineDuration=edl.cuts.reduce((sum,c)=>sum+Number(c.source_out)-Number(c.source_in),0);edl.audio.push({type:'music',at:0,duration:timelineDuration,description:'Musique de fond originale générée localement',volume:.14});}
   const generatedAudioByEvent=new Map();
