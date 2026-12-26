@@ -61,9 +61,9 @@ async function render(){
    const n=c.segments.length;graph.push('['+i+':v]split='+n+c.segments.map((_,j)=>'[v'+i+'_'+j+']').join(''));
    if(c.audio)graph.push('['+i+':a]asplit='+n+c.segments.map((_,j)=>'[a'+i+'_'+j+']').join(''));
    c.segments.forEach(([a,b],j)=>{
-    graph.push('[v'+i+'_'+j+']trim=start='+a.toFixed(3)+':end='+b.toFixed(3)+',setpts=PTS-STARTPTS,'+vf()+',setpts=PTS/'+Number(c.speed||1)+($('fps').value==='original'?'':',fps='+$('fps').value)+'[vo'+i+'_'+j+']');
-    const speed=Number(c.speed||1),vol=Number(c.volume??100)/100;
-    if(c.audio)graph.push('[a'+i+'_'+j+']atrim=start='+a.toFixed(3)+':end='+b.toFixed(3)+',asetpts=PTS-STARTPTS'+(speed===1?'':',atempo='+speed)+',volume='+vol+'[ao'+i+'_'+j+']');
+    const speed=Number(c.speed||1),vol=Number(c.volume??100)/100,segmentDuration=(b-a)/speed,edgeFade=Math.min(0.12,segmentDuration/4);
+    graph.push('[v'+i+'_'+j+']trim=start='+a.toFixed(3)+':end='+b.toFixed(3)+',setpts=PTS-STARTPTS,'+vf()+',setpts=PTS/'+speed+($('fps').value==='original'?'':',fps='+$('fps').value)+',fade=t=in:st=0:d='+edgeFade.toFixed(3)+',fade=t=out:st='+Math.max(0,segmentDuration-edgeFade).toFixed(3)+':d='+edgeFade.toFixed(3)+'[vo'+i+'_'+j+']');
+    if(c.audio)graph.push('[a'+i+'_'+j+']atrim=start='+a.toFixed(3)+':end='+b.toFixed(3)+',asetpts=PTS-STARTPTS'+(speed===1?'':',atempo='+speed)+',volume='+vol+',afade=t=in:st=0:d='+edgeFade.toFixed(3)+',afade=t=out:st='+Math.max(0,segmentDuration-edgeFade).toFixed(3)+':d='+edgeFade.toFixed(3)+'[ao'+i+'_'+j+']');
     else graph.push('anullsrc=r=48000:cl=stereo,atrim=duration='+((b-a)/speed).toFixed(3)+'[ao'+i+'_'+j+']');
     concat.push('[vo'+i+'_'+j+'][ao'+i+'_'+j+']');
    });
@@ -78,7 +78,7 @@ async function render(){
    const outputFps=$('fps').value==='original'?25:Number($('fps').value)||25;
    const expr=zooms.map(z=>{const a=Math.max(0,Number(z.at)||0),b=a+Math.max(.1,Number(z.duration)||1),v=Math.max(1,Math.min(2,Number(z.strength)||1.2));return "if(between(on/"+outputFps+","+a.toFixed(3)+","+b.toFixed(3)+"),"+v.toFixed(3)+",";}).join('');
    const close=')'.repeat(zooms.length);
-   graph.push("[basev]zoompan=z='"+expr+"1"+close+"':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s="+w+"x"+h+":fps="+outputFps+"[zoomed]");
+   graph.push("[basefade]zoompan=z='"+expr+"1"+close+"':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s="+w+"x"+h+":fps="+outputFps+"[zoomed]");
    zoomLabel='zoomed';
   }
   // Titres : images PNG générées dans le navigateur, incrustées au rendu final.
