@@ -31,7 +31,7 @@ async function addFiles(files){
  for(const file of [...files]){
   if(!(file.type.startsWith('video/')||/\.(mp4|mov|webm|mkv|m4v)$/i.test(file.name)))continue;
   const url=URL.createObjectURL(file);
-  try{if(file.size>150*1024*1024){error('Fichier trop lourd (>150 Mo) : '+file.name+'. Essaie un fichier plus léger.');continue;}const duration=await new Promise((resolve,reject)=>{const v=document.createElement('video');v.preload='metadata';v.src=url;v.onloadedmetadata=()=>resolve(v.duration);v.onerror=()=>reject(new Error('Format non lisible : '+file.name));});if(!Number.isFinite(duration)||duration<=0)throw new Error('Durée invalide : '+file.name);clips.push({file,url,duration,in:0,out:duration,speed:1,volume:100});}catch(e){URL.revokeObjectURL(url);error(e.message);}
+  try{if(file.size>150*1024*1024){error('Fichier trop lourd (>150 Mo) : '+file.name+'. Essaie un fichier plus léger.');continue;}const totalBytes=clips.reduce((sum,clip)=>sum+clip.file.size,0);if(totalBytes+file.size>450*1024*1024){error('Limite de sécurité mémoire atteinte : 450 Mo de vidéos au total sur cet appareil. Retire un clip ou utilise des fichiers plus légers pour éviter le blocage du Chromebook.');URL.revokeObjectURL(url);continue;}const duration=await new Promise((resolve,reject)=>{const v=document.createElement('video');v.preload='metadata';v.src=url;v.onloadedmetadata=()=>resolve(v.duration);v.onerror=()=>reject(new Error('Format non lisible : '+file.name));});if(!Number.isFinite(duration)||duration<=0)throw new Error('Durée invalide : '+file.name);clips.push({file,url,duration,in:0,out:duration,speed:1,volume:100});}catch(e){URL.revokeObjectURL(url);error(e.message);}
  }
  renderLists();renderStudio();
 }
