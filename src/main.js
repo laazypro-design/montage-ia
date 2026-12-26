@@ -496,7 +496,21 @@ $('auto-edit').addEventListener('click', async () => {
    say('Analyse locale image par image · '+clip.file.name+' · lecture en temps réel');
    const scan=await scanPresentedFrames(clip.file,start,end,p=>say('Analyse locale · '+clip.file.name+' · '+p.processed+' images décodées présentées · '+p.events+' changements possibles · '+p.dropped+' sautées'));
    localVisualScans.push({clip_index:i,clip_name:clip.file.name,...scan});
-   lastVisionFindings.push({clip_index:i,clip_name:clip.file.name,visual_description:'Analyse locale de '+scan.frames_processed+' images présentées. '+scan.scene_change_candidates.length+' changements visuels candidats. Aucune reconnaissance sémantique IA effectuée sur chaque image.'});
+   lastVisionFindings.push({clip_index:i,clip_name:clip.file.name,visual_description:'Analyse locale de '+scan.frames_processed+' images présentées. '+scan.scene_change_candidates.length+' changements visuels candidats.'});
+   // Compréhension sémantique complémentaire des changements les plus marqués.
+   const keyframes=[...scan.scene_change_candidates].sort((a,b)=>b.change_score-a.change_score).slice(0,2);
+   for(const event of keyframes){
+    try{
+     say('Moondream · compréhension d’un moment visuel à '+event.time_seconds.toFixed(1)+' s dans '+clip.file.name);
+     const frame=await captureVideoFrame(clip.file,event.time_seconds);
+     if(!frame)continue;
+     const form=new FormData();form.append('file',frame,'image.jpg');
+     form.append('question','Décris précisément les personnes, actions, réactions, expressions visibles, cadrage et éléments importants pour un montage de divertissement. Ne déduis pas ce qui est hors champ.');
+     const response=await fetch(base+'/vision/analyze',{method:'POST',body:form});
+     const observation=await readWorkerResponse(response);
+     if(observation.answer)lastVisionFindings.push({clip_index:i,clip_name:clip.file.name,time_seconds:event.time_seconds,visual_description:String(observation.answer).slice(0,1200)});
+    }catch(visionError){say('Analyse sémantique ignorée pour une image : '+String(visionError.message||visionError).slice(0,120));}
+   }
    if(scan.frames_dropped>0)say('Attention : le navigateur a sauté '+scan.frames_dropped+' images pendant '+clip.file.name+'. Le scan couvre les images présentées, pas toutes les images encodées.');
   }
   // Transcrire aussi l'audio intégré aux vidéos : extraction locale en petits blocs MP3,
