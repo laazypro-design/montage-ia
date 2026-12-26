@@ -484,7 +484,7 @@ $('auto-edit').addEventListener('click', async () => {
    const found=await readWorkerResponse(search),candidate=found.results?.[0];
    if(!candidate)continue;
    try{
-    const media=await fetch(candidate.media_url);
+    const media=await fetch(base+'/pixabay/download?url='+encodeURIComponent(candidate.media_url));
     if(!media.ok)continue;
     const blob=await media.blob();
     if(!blob.type.startsWith('image/')||blob.size>8*1024*1024)continue;
