@@ -208,27 +208,34 @@ $('vision-analyze').onclick=async()=>{
  catch(e){box.textContent='Analyse visuelle : '+e.message+'\\nVérifie que la dernière version de cloudflare/worker.js est bien déployée et que le binding AI est actif.';}
  finally{button.disabled=false;button.textContent='Analyser l’image avec Moondream';}
 };
-async function captureVideoFrame(file,timeSeconds){
- const url=URL.createObjectURL(file);const video=document.createElement('video');
- try{video.preload='metadata';video.muted=true;video.src=url;await new Promise((resolve,reject)=>{video.onloadedmetadata=resolve;video.onerror=()=>reject(new Error('Vidéo illisible : '+file.name));});
- const target=Math.max(0,Math.min(video.duration-.1,timeSeconds));video.currentTime=target;
- await new Promise((resolve,reject)=>{video.onseeked=resolve;video.onerror=()=>reject(new Error('Impossible d’extraire une image : '+file.name));});
- const canvas=document.createElement('canvas');const scale=Math.min(1,1280/video.videoWidth,720/video.videoHeight);canvas.width=Math.max(1,Math.round(video.videoWidth*scale));canvas.height=Math.max(1,Math.round(video.videoHeight*scale));canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
- return await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.78));
- }finally{video.removeAttribute('src');video.load();URL.revokeObjectURL(url);}
+async function captureVideoFrame(file,timeSeconds,maxWidth=640){
+ const url=URL.createObjectURL(file);const video=document.createElement('video');let canvas=null;
+ try{
+  video.preload='metadata';video.muted=true;video.playsInline=true;video.src=url;
+  await new Promise((resolve,reject)=>{video.onloadedmetadata=resolve;video.onerror=()=>reject(new Error('Vidéo illisible : '+file.name));});
+  const target=Math.max(0,Math.min(video.duration-.1,timeSeconds));video.currentTime=target;
+  await new Promise((resolve,reject)=>{video.onseeked=resolve;video.onerror=()=>reject(new Error('Impossible d’extraire une image : '+file.name));});
+  canvas=document.createElement('canvas');const scale=Math.min(1,maxWidth/video.videoWidth,360/video.videoHeight);
+  canvas.width=Math.max(1,Math.round(video.videoWidth*scale));canvas.height=Math.max(1,Math.round(video.videoHeight*scale));
+  const context=canvas.getContext('2d',{alpha:false});context.drawImage(video,0,0,canvas.width,canvas.height);
+  return await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.58));
+ }finally{
+  video.pause();video.removeAttribute('src');video.load();if(canvas){canvas.width=1;canvas.height=1;}
+  URL.revokeObjectURL(url);
+ }
 }
 let lastVisionFindings=[];
 $('vision-video-analyze').onclick=async()=>{
  getWorkerBase();const button=$('vision-video-analyze'),box=$('vision-video-result');
  if(!clips.length){box.textContent='Ajoute au moins une vidéo à la timeline.';box.classList.remove('hidden');return;}
  button.disabled=true;box.classList.remove('hidden');lastVisionFindings=[];
- const maxFramesPerClip=6;
- const totalFrames=clips.reduce((sum,c)=>sum+Math.min(maxFramesPerClip,Math.max(1,Math.ceil((c.out-c.in)/15))),0);
+ const maxFramesPerClip=4;
+ const totalFrames=clips.reduce((sum,c)=>sum+Math.min(maxFramesPerClip,Math.max(1,Math.ceil((c.out-c.in)/30))),0);
  let done=0;
  try{
   for(let i=0;i<clips.length;i++){
    const clip=clips[i],start=Math.max(0,Number(clip.in)||0),end=Math.min(clip.duration,Number(clip.out)||clip.duration),duration=Math.max(.1,end-start);
-   const count=Math.min(maxFramesPerClip,Math.max(1,Math.ceil(duration/15)));
+   const count=Math.min(maxFramesPerClip,Math.max(1,Math.ceil(duration/30)));
    for(let f=0;f<count;f++){
     const sourceTime=start+(count===1?duration/2:(f/(count-1))*duration);
     box.textContent='Analyse visuelle multi-images · vidéo '+(i+1)+'/'+clips.length+' · image '+(f+1)+'/'+count+'\\n'+clip.file.name+' à '+sourceTime.toFixed(1)+' s\\nProgression : '+done+'/'+totalFrames;
