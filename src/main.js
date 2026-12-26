@@ -459,7 +459,17 @@ $('auto-edit').addEventListener('click', async () => {
   clips=edl.cuts.map(c=>({...sourceClips[Number(c.clip_index)],in:Number(c.source_in),out:Number(c.source_out)}));
   titleItems=edl.titles.filter(t=>String(t.text||'').trim()&&Number(t.duration)>0).map(t=>({...t,size:t.style==='subtitle'?26:t.style==='meme'?48:38,color:'#ffffff',position:'center'}));
   zoomItems=edl.zooms.filter(z=>Number(z.duration)>0&&Number(z.strength)>1).map(z=>({...z}));
-  audioItems=edl.audio.filter(x=>['music','sfx','voiceover'].includes(String(x.type||'').toLowerCase())).map(x=>({assetIndex:-1,at:Number(x.at)||0,duration:Number(x.duration)||5,volume:Number(x.volume??.25),description:String(x.description||x.type||'Audio suggéré'),type:x.type||'sfx'}));
+  // Générer réellement la voix off si le modèle a fourni un script exploitable.
+  let generatedVoiceIndex=-1;
+  const voiceScript=String(edl.voiceover_script||'').trim().slice(0,2500);
+  if(voiceScript){
+   say('ElevenLabs génère la voix off…');
+   const tts=await fetch(base+'/elevenlabs/tts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:voiceScript})});
+   if(!tts.ok)await readWorkerResponse(tts);
+   const voiceBlob=await tts.blob();
+   if(voiceBlob.size){addAssets([new File([voiceBlob],'Voix-off-MONTAGE-AI.mp3',{type:'audio/mpeg'})]);generatedVoiceIndex=assets.findIndex(a=>a.file.name==='Voix-off-MONTAGE-AI.mp3');}
+  }
+  audioItems=edl.audio.filter(x=>['music','sfx','voiceover'].includes(String(x.type||'').toLowerCase())).map(x=>({assetIndex:String(x.type).toLowerCase()==='voiceover'?generatedVoiceIndex:assets.findIndex(a=>a.file.type.startsWith('audio/')&&a.file.name.toLowerCase().includes(String(x.description||'').toLowerCase())),at:Number(x.at)||0,duration:Number(x.duration)||5,volume:Number(x.volume??.25),description:String(x.description||x.type||'Audio suggéré'),type:x.type||'sfx'})).filter(x=>x.assetIndex>=0);
   titleItem=titleItems[0]||null;selectedClip=0;selectedKind='clip';selectedAudio=-1;
   renderLists();renderStudio();if(clips.length)selectClip(0);
   say('Plan appliqué · '+clips.length+' segments · '+titleItems.length+' titres · '+zoomItems.length+' zooms. Préparation de l’export MP4…');
