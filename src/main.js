@@ -4,7 +4,7 @@ import './style.css';
 import { parseSilences, makeActiveSegments } from './timeline.js';
 const $ = id => document.getElementById(id);
 const input = $('video-file'); let ffmpeg = new FFmpeg();
-let clips = [], assets = [], outputUrl = null, ffmpegReady = false, busy = false;
+let clips = [], assets = [], outputUrl = null, ffmpegReady = false, busy = false, autoVisualItems = [];
 async function execTimed(args,label,timeoutMs=480000){let timer;try{return await Promise.race([ffmpeg.exec(args),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(label+' : délai dépassé. Le moteur a été réinitialisé ; réessaie avec des clips plus courts ou en 480p.')),timeoutMs);})]);}catch(e){if(String(e.message).includes('délai dépassé')){try{ffmpeg.terminate();}catch{}ffmpeg=new FFmpeg();ffmpegReady=false;}throw e;}finally{clearTimeout(timer);}}
 function error(message){$('error').textContent=message;$('error').classList.remove('hidden');}
 function progress(p,t,d){p=Math.max(0,Math.min(100,Number.isFinite(p)?p:0));$('progress-wrap').classList.remove('hidden');$('progress-bar').style.width=p+'%';$('progress-percent').textContent=Math.round(p)+'%';$('progress-title').textContent=t;$('progress-detail').textContent=d;}
@@ -103,6 +103,20 @@ async function render(){
   titleInputs.forEach((t,i)=>{args.push('-loop','1','-t',String(Math.max(.1,total)),'-i',t.name);names.push(t.name);});
   let videoLabel=zoomLabel;
   titleInputs.forEach((t,i)=>{const next='vtitle'+i,at=Math.max(0,Number(t.item.at)||0),end=at+Math.max(.1,Number(t.item.duration)||3),inputIndex=titleBase+i;graph.push(`[${videoLabel}][${inputIndex}:v]overlay=0:0:enable='between(t,${at.toFixed(3)},${end.toFixed(3)})'[${next}]`);videoLabel=next;});
+  // Images Pixabay sélectionnées par l'IA : incrustation discrète en bas à droite.
+  const visualBase=names.length,visualInputs=[];
+  for(let vi=0;vi<autoVisualItems.length;vi++){
+   const item=autoVisualItems[vi],asset=assets[item.assetIndex];
+   if(!asset||!asset.file.type.startsWith('image/'))continue;
+   const ext=(asset.file.name.split('.').pop()||'jpg').toLowerCase().replace(/[^a-z0-9]/g,'')||'jpg',name='visual'+vi+'.'+ext;
+   await ffmpeg.writeFile(name,new Uint8Array(await asset.file.arrayBuffer()));
+   args.push('-loop','1','-t',String(Math.max(.1,total)),'-i',name);names.push(name);visualInputs.push({inputIndex:names.length-1,item});
+  }
+  visualInputs.forEach((entry,i)=>{
+   const next='vvisual'+i,at=Math.max(0,Number(entry.item.at)||0),end=at+Math.max(.5,Number(entry.item.duration)||3);
+   graph.push('['+entry.inputIndex+':v]scale=iw*0.34:-1,format=rgba,colorchannelmixer=aa=0.96[visualsrc'+i+']');
+   graph.push('['+videoLabel+'][visualsrc'+i+']overlay=W-w-24:H-h-24:enable=\'between(t,'+at.toFixed(3)+','+end.toFixed(3)+')\'['+next+']');videoLabel=next;
+  });
   let audioLabel='outa';
   audioInputs.forEach((entry,i)=>{const label='music'+i,at=Math.max(0,Number(entry.item.at)||0),dur=Math.max(.1,Number(entry.item.duration)||total),vol=Math.max(0,Math.min(2,Number(entry.item.volume??.35)));graph.push('['+entry.inputIndex+':a]atrim=duration='+dur.toFixed(3)+',asetpts=PTS-STARTPTS,volume='+vol+',adelay='+Math.round(at*1000)+'|'+Math.round(at*1000)+'['+label+']');});
   if(audioInputs.length){graph.push('[outa]anull[abase0]');const mix=['[abase0]',...audioInputs.map((_,i)=>'[music'+i+']')].join('')+'amix=inputs='+(audioInputs.length+1)+':duration=first:dropout_transition=2[mixed]';graph.push(mix);audioLabel='mixed';}
@@ -459,6 +473,27 @@ $('auto-edit').addEventListener('click', async () => {
   clips=edl.cuts.map(c=>({...sourceClips[Number(c.clip_index)],in:Number(c.source_in),out:Number(c.source_out)}));
   titleItems=edl.titles.filter(t=>String(t.text||'').trim()&&Number(t.duration)>0).map(t=>({...t,size:t.style==='subtitle'?26:t.style==='meme'?48:38,color:'#ffffff',position:'center'}));
   zoomItems=edl.zooms.filter(z=>Number(z.duration)>0&&Number(z.strength)>1).map(z=>({...z}));
+  // Rechercher puis importer automatiquement les images de coupe demandées par l'IA.
+  autoVisualItems=[];
+  const visualRequests=Array.isArray(edl.visual_assets)?edl.visual_assets.slice(0,3):[];
+  for(let vi=0;vi<visualRequests.length;vi++){
+   const request=visualRequests[vi],query=String(request.query||'').trim().slice(0,90);
+   if(!query)continue;
+   say('Pixabay · recherche d’une illustration : '+query);
+   const search=await fetch(base+'/pixabay/search?q='+encodeURIComponent(query)+'&media=image&per_page=5');
+   const found=await readWorkerResponse(search),candidate=found.results?.[0];
+   if(!candidate)continue;
+   try{
+    const media=await fetch(candidate.media_url);
+    if(!media.ok)continue;
+    const blob=await media.blob();
+    if(!blob.type.startsWith('image/')||blob.size>8*1024*1024)continue;
+    const file=new File([blob],'Pixabay-'+candidate.id+'.jpg',{type:blob.type});
+    addAssets([file]);
+    const assetIndex=assets.findIndex(a=>a.file.name===file.name&&a.file.size===file.size);
+    if(assetIndex>=0)autoVisualItems.push({assetIndex,at:Number(request.at)||0,duration:Math.min(12,Math.max(2,Number(request.duration)||4)),source_url:candidate.source_url,creator:candidate.creator});
+   }catch(e){console.warn('Import Pixabay ignoré:',e);}
+  }
   // Générer réellement la voix off si le modèle a fourni un script exploitable.
   let generatedVoiceIndex=-1;
   const voiceScript=String(edl.voiceover_script||'').trim().slice(0,2500);
