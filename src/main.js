@@ -564,7 +564,6 @@ $('auto-edit').addEventListener('click', async () => {
   const media=sourceClips.map((c,i)=>({ordre:i+1,nom:c.file.name,duree_secondes:Number((c.out-c.in).toFixed(2)),debut:Number(c.in.toFixed(2)),fin:Number(c.out.toFixed(2))}));
   const resources=assets.map(a=>({nom:a.file.name,type:a.file.type,taille_mo:Number((a.file.size/1048576).toFixed(1))}));
   say('L’IA construit le découpage, les titres, les zooms et les pistes audio…');
-  const providedScript=$('source-script')?.value.trim().slice(0,30000)||'';
   const response=await fetch(base+'/plan/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,provided_script:providedScript,style:$('ai-style').value,clips:media,resources,transcript:lastTranscriptSegments,visual_findings:lastVisionFindings,visual_scan:localVisualScans})});
   const data=await readWorkerResponse(response);let edl=data.plan;
   if(typeof edl==='string')edl=JSON.parse(edl.replace(/^\x60{3}(?:json)?\s*/i,'').replace(/\s*\x60{3}$/,'').trim());
