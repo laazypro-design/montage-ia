@@ -2,6 +2,7 @@ import { FFmpeg } from '@ffmpeg/ffmpeg';
 import { toBlobURL } from '@ffmpeg/util';
 import './style.css';
 import { parseSilences, makeActiveSegments } from './timeline.js';
+import { hasEvidenceOverlap } from './evidence.js';
 const $ = id => document.getElementById(id);
 const input = $('video-file'); let ffmpeg = new FFmpeg();
 let clips = [], assets = [], outputUrl = null, ffmpegReady = false, busy = false, autoVisualItems = [];
@@ -31,7 +32,7 @@ async function addFiles(files){
  for(const file of [...files]){
   if(!(file.type.startsWith('video/')||/\.(mp4|mov|webm|mkv|m4v)$/i.test(file.name)))continue;
   const url=URL.createObjectURL(file);
-  try{if(file.size>150*1024*1024){error('Fichier trop lourd (>150 Mo) : '+file.name+'. Essaie un fichier plus léger.');continue;}const totalBytes=clips.reduce((sum,clip)=>sum+clip.file.size,0);if(totalBytes+file.size>450*1024*1024){error('Limite de sécurité mémoire atteinte : 450 Mo de vidéos au total sur cet appareil. Retire un clip ou utilise des fichiers plus légers pour éviter le blocage du Chromebook.');URL.revokeObjectURL(url);continue;}const duration=await new Promise((resolve,reject)=>{const v=document.createElement('video');v.preload='metadata';v.src=url;v.onloadedmetadata=()=>resolve(v.duration);v.onerror=()=>reject(new Error('Format non lisible : '+file.name));});if(!Number.isFinite(duration)||duration<=0)throw new Error('Durée invalide : '+file.name);clips.push({file,url,duration,in:0,out:duration,speed:1,volume:100});}catch(e){URL.revokeObjectURL(url);error(e.message);}
+  try{if(file.size>150*1024*1024){URL.revokeObjectURL(url);error('Fichier trop lourd (>150 Mo) : '+file.name+'. Essaie un fichier plus léger.');continue;}const totalBytes=clips.reduce((sum,clip)=>sum+clip.file.size,0);if(totalBytes+file.size>450*1024*1024){error('Limite de sécurité mémoire atteinte : 450 Mo de vidéos au total sur cet appareil. Retire un clip ou utilise des fichiers plus légers pour éviter le blocage du Chromebook.');URL.revokeObjectURL(url);continue;}const duration=await new Promise((resolve,reject)=>{const v=document.createElement('video');v.preload='metadata';v.src=url;v.onloadedmetadata=()=>resolve(v.duration);v.onerror=()=>reject(new Error('Format non lisible : '+file.name));});if(!Number.isFinite(duration)||duration<=0)throw new Error('Durée invalide : '+file.name);clips.push({file,url,duration,in:0,out:duration,speed:1,volume:100});}catch(e){URL.revokeObjectURL(url);error(e.message);}
  }
  renderLists();renderStudio();
 }
@@ -191,15 +192,15 @@ $('fit-monitor').onclick=()=>{monitor.style.objectFit=monitor.style.objectFit===
 const PROJECT_DB='montage-ai-projects-v1', PROJECT_STORE='projects';
 function openProjectDB(){return new Promise((resolve,reject)=>{const req=indexedDB.open(PROJECT_DB,1);req.onupgradeneeded=()=>req.result.createObjectStore(PROJECT_STORE,{keyPath:'id'});req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});}
 async function projectDB(mode,action){const db=await openProjectDB();return new Promise((resolve,reject)=>{const tx=db.transaction(PROJECT_STORE,mode),store=tx.objectStore(PROJECT_STORE);let req;try{req=action(store);}catch(e){reject(e);return;}if(req){req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);}else{tx.oncomplete=()=>resolve(true);tx.onerror=()=>reject(tx.error);}});}
-function projectSnapshot(){return {version:2,id:activeProjectId,name:activeProjectName,updatedAt:Date.now(),clips:clips.map(c=>({file:c.file,in:c.in,out:c.out,duration:c.duration,speed:c.speed,volume:c.volume})),assets:assets.map(a=>a.file),titles:titleItems,zooms:zoomItems,audio:audioItems,settings:Object.fromEntries(['ratio','resolution','quality','silence-mode','threshold','silence-duration','fps','audio-bitrate'].map(id=>[id,$(id).value]))};}
+function projectSnapshot(){return {version:2,id:activeProjectId,name:activeProjectName,updatedAt:Date.now(),clips:clips.map(c=>({file:c.file,in:c.in,out:c.out,duration:c.duration,speed:c.speed,volume:c.volume})),assets:assets.map(a=>a.file),titles:titleItems,zooms:zoomItems,audio:audioItems,visuals:autoVisualItems,settings:Object.fromEntries(['ratio','resolution','quality','silence-mode','threshold','silence-duration','fps','audio-bitrate'].map(id=>[id,$(id).value]))};}
 let activeProjectId='default',activeProjectName='Mon projet';
 async function saveCurrentProject(){const snap=projectSnapshot();await projectDB('readwrite',s=>s.put(snap));$('project-status').textContent='· enregistré sur cet appareil';await renderProjectsList();}
 function projectId(){return 'p-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);}
 async function renderProjectsList(){const box=$('projects-list');if(!box)return;box.replaceChildren();let all=[];try{all=await projectDB('readonly',s=>s.getAll());}catch(e){box.textContent='Stockage indisponible : '+e.message;return;}if(!all.length){box.textContent='Aucun projet enregistré. Clique sur « Nouveau projet ».';return;}all.sort((a,b)=>b.updatedAt-a.updatedAt);all.forEach(p=>{const row=document.createElement('div');row.className='project-row';const info=document.createElement('div');const title=document.createElement('strong');title.textContent=p.name;const meta=document.createElement('small');meta.textContent=(p.clips?.length||0)+' clip(s) · '+new Date(p.updatedAt).toLocaleString('fr-FR')+(p.id===activeProjectId?' · ouvert':'');info.append(title,meta);const actions=document.createElement('div');actions.className='project-row-actions';const open=document.createElement('button');open.textContent='Ouvrir';open.onclick=()=>loadProject(p.id);const del=document.createElement('button');del.textContent='Supprimer';del.onclick=async()=>{if(!confirm('Supprimer définitivement « '+p.name+' » de cet appareil ?'))return;await projectDB('readwrite',s=>s.delete(p.id));if(activeProjectId===p.id){activeProjectId='default';activeProjectName='Mon projet';}renderProjectsList();};actions.append(open,del);row.append(info,actions);box.append(row);});}
-async function loadProject(id){const p=await projectDB('readonly',s=>s.get(id));if(!p)return;for(const c of clips)URL.revokeObjectURL(c.url);for(const a of assets)URL.revokeObjectURL(a.url);clips=(p.clips||[]).map(c=>({file:c.file,url:URL.createObjectURL(c.file),duration:c.duration,in:c.in,out:c.out,speed:c.speed||1,volume:c.volume??100}));assets=(p.assets||[]).map(file=>({file,url:URL.createObjectURL(file)}));titleItems=p.titles||[];titleItem=titleItems[0]||null;zoomItems=p.zooms||[];audioItems=p.audio||[];selectedClip=0;selectedAudio=-1;selectedKind='clip';activeProjectId=p.id;activeProjectName=p.name||'Projet';Object.entries(p.settings||{}).forEach(([k,v])=>{if($(k))$(k).value=v;});renderAssets();renderLists();renderStudio();if(clips.length)selectClip(0);$('project-status').textContent='· '+activeProjectName;$('projects-panel').classList.add('hidden');}
+async function loadProject(id){const p=await projectDB('readonly',s=>s.get(id));if(!p)return;for(const c of clips)URL.revokeObjectURL(c.url);for(const a of assets)URL.revokeObjectURL(a.url);clips=(p.clips||[]).map(c=>({file:c.file,url:URL.createObjectURL(c.file),duration:c.duration,in:c.in,out:c.out,speed:c.speed||1,volume:c.volume??100}));assets=(p.assets||[]).map(file=>({file,url:URL.createObjectURL(file)}));titleItems=p.titles||[];titleItem=titleItems[0]||null;zoomItems=p.zooms||[];audioItems=p.audio||[];autoVisualItems=p.visuals||[];selectedClip=0;selectedAudio=-1;selectedKind='clip';activeProjectId=p.id;activeProjectName=p.name||'Projet';Object.entries(p.settings||{}).forEach(([k,v])=>{if($(k))$(k).value=v;});renderAssets();renderLists();renderStudio();if(clips.length)selectClip(0);$('project-status').textContent='· '+activeProjectName;$('projects-panel').classList.add('hidden');}
 $('projects-button').onclick=()=>{$('projects-panel').classList.remove('hidden');renderProjectsList();};
 $('close-projects').onclick=()=>$('projects-panel').classList.add('hidden');
-$('new-project').onclick=async()=>{await saveCurrentProject();clips.forEach(c=>URL.revokeObjectURL(c.url));assets.forEach(a=>URL.revokeObjectURL(a.url));clips=[];assets=[];titleItems=[];titleItem=null;zoomItems=[];audioItems=[];activeProjectId=projectId();activeProjectName=$('project-name').value.trim()||'Projet sans titre';$('project-name').value='';renderAssets();renderLists();renderStudio();await saveCurrentProject();$('project-status').textContent='· '+activeProjectName;$('projects-panel').classList.add('hidden');};
+$('new-project').onclick=async()=>{await saveCurrentProject();clips.forEach(c=>URL.revokeObjectURL(c.url));assets.forEach(a=>URL.revokeObjectURL(a.url));clips=[];assets=[];titleItems=[];titleItem=null;zoomItems=[];audioItems=[];autoVisualItems=[];activeProjectId=projectId();activeProjectName=$('project-name').value.trim()||'Projet sans titre';$('project-name').value='';renderAssets();renderLists();renderStudio();await saveCurrentProject();$('project-status').textContent='· '+activeProjectName;$('projects-panel').classList.add('hidden');};
 $('save-project').onclick=async()=>{try{await saveCurrentProject();}catch(e){error('Enregistrement impossible : '+e.message);}};
 
 $('video-track').addEventListener('dragover',e=>e.preventDefault());
@@ -374,6 +375,8 @@ $('ask-gemini').onclick=async()=>{
  getWorkerBase();button.disabled=true;button.textContent='L’IA prépare ton plan…';box.textContent='Génération avec Cloudflare Workers AI…';box.classList.remove('hidden');
  const media=clips.map((c,i)=>({ordre:i+1,nom:c.file.name,duree_secondes:Number((c.out-c.in).toFixed(1)),debut:Number(c.in.toFixed(1)),fin:Number(c.out.toFixed(1))}));
  const resources=assets.map(a=>({nom:a.file.name,type:a.file.type,taille_mo:Number((a.file.size/1048576).toFixed(1))}));
+ const providedScript=$('source-script')?.value.trim().slice(0,30000)||'';
+ const localVisualScans=[];
  try{
   const response=await fetch(workerBase+'/plan/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,provided_script:providedScript,style:$('ai-style').value,clips:media,resources,transcript:lastTranscriptSegments,visual_findings:lastVisionFindings,visual_scan:localVisualScans})});
   const data=await readWorkerResponse(response);
@@ -429,7 +432,7 @@ pixabayButton.onclick=async()=>{
    add.onclick=async()=>{
     add.disabled=true;add.textContent='Importation…';
     try{
-     const mediaResponse=await fetch(item.media_url);
+     const mediaResponse=await fetch(workerBase+'/pixabay/download?url='+encodeURIComponent(item.media_url));
      if(!mediaResponse.ok)throw new Error('Téléchargement refusé (HTTP '+mediaResponse.status+').');
      const blob=await mediaResponse.blob();
      const ext=kind==='video'?(blob.type.includes('webm')?'webm':'mp4'):(blob.type.includes('png')?'png':'jpg');
@@ -598,12 +601,9 @@ $('auto-edit').addEventListener('click', async () => {
   autoVisualItems=[];
   // Garde-fou éditorial : une illustration externe doit être reliée à une preuve réelle.
   // Les mots du brief ne suffisent pas : il faut un élément dans la transcription ou une observation Moondream horodatée.
-  const normalizeEvidence=value=>String(value||'').toLocaleLowerCase('fr').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').split(/\\s+/).filter(w=>w.length>=4&&!['dans','avec','pour','mais','donc','alors','cette','celui','celle','video','image','moment','scene','plan','clip','faire','etre','avoir','plus','tres','comme','that','this','from','with','into'].includes(w));
   const groundedEvidence=[...lastTranscriptSegments.map(s=>s.text),...lastVisionFindings.filter(v=>Number.isFinite(Number(v.time_seconds))).map(v=>v.visual_description)].join(' ');
-  const evidenceWords=new Set(normalizeEvidence(groundedEvidence));
   const visualRequests=(Array.isArray(edl.visual_assets)?edl.visual_assets:[]).filter(item=>{
-   const queryWords=normalizeEvidence(item.query);
-   const supported=queryWords.some(word=>evidenceWords.has(word));
+   const supported=hasEvidenceOverlap(item.query,groundedEvidence);
    if(!supported)console.info('Illustration ignorée : aucune preuve contextuelle suffisante.',item.query);
    return supported;
   }).slice(0,3);
