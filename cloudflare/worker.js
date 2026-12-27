@@ -144,6 +144,18 @@ export default {
       if (!user || !user.sub || !user.exp) return fail("Connecte-toi pour utiliser les services IA.", 401, origin);
     }
 
+    const requestLimits = {
+      "/elevenlabs/tts": 32 * 1024,
+      "/plan/generate": 2 * 1024 * 1024,
+      "/vision/analyze": 6 * 1024 * 1024,
+      "/whisper/transcribe": 21 * 1024 * 1024,
+      "/pixabay/search": 2048,
+      "/pixabay/download": 4096
+    };
+    const declaredLength = Number(request.headers.get("Content-Length") || 0);
+    const requestLimit = requestLimits[url.pathname];
+    if (requestLimit && declaredLength > requestLimit) return fail("Requête trop volumineuse pour cette fonction.", 413, origin);
+
     if (url.pathname === "/health" && request.method === "GET") {
       return json({ ok: true, services: {
         elevenlabs: Boolean(env.ELEVENLABS_API_KEY),
