@@ -266,7 +266,7 @@ $('vision-analyze').onclick=async()=>{
  if(!asset||!asset.file.type.startsWith('image/')){box.textContent='Importe une image dans la bibliothèque puis sélectionne-la.';box.classList.remove('hidden');return;}
  const form=new FormData();form.append('file',asset.file,asset.file.name);form.append('question',$('vision-question').value.trim());
  button.disabled=true;button.textContent='Moondream analyse l’image…';box.textContent='Envoi de l’image au Worker Cloudflare…';box.classList.remove('hidden');
- try{const response=await fetch(workerBase+'/vision/analyze',{method:'POST',body:form});const data=await readWorkerResponse(response);box.textContent=data.answer+'\\n\\nModèle : '+(data.model||'Moondream');}
+ try{const response=await apiFetch(workerBase+'/vision/analyze',{method:'POST',body:form});const data=await readWorkerResponse(response);box.textContent=data.answer+'\\n\\nModèle : '+(data.model||'Moondream');}
  catch(e){box.textContent='Analyse visuelle : '+e.message+'\\nVérifie que la dernière version de cloudflare/worker.js est bien déployée et que le binding AI est actif.';}
  finally{button.disabled=false;button.textContent='Analyser l’image avec Moondream';}
 };
@@ -349,7 +349,7 @@ $('vision-video-analyze').onclick=async()=>{
     const frame=await captureVideoFrame(clip.file,sourceTime);if(!frame)throw new Error('Impossible d’extraire une image de '+clip.file.name);
     const question=$('vision-question').value.trim()||'Décris les personnes, actions, expressions visibles, changements de scène et indices de réaction. Ne déduis pas les paroles ni les émotions invisibles.';
     const form=new FormData();form.append('file',frame,'frame-'+i+'-'+f+'.jpg');form.append('question',question);
-    const response=await fetch(workerBase+'/vision/analyze',{method:'POST',body:form});const data=await readWorkerResponse(response);
+    const response=await apiFetch(workerBase+'/vision/analyze',{method:'POST',body:form});const data=await readWorkerResponse(response);
     lastVisionFindings.push({clip_index:i,clip_name:clip.file.name,time_seconds:Number(sourceTime.toFixed(2)),visual_description:data.answer});
     done++;
     box.textContent=lastVisionFindings.map(x=>'Vidéo '+(x.clip_index+1)+' · '+x.clip_name+' · '+x.time_seconds.toFixed(1)+' s\\n'+x.visual_description).join('\\n\\n')+'\\n\\nProgression : '+done+'/'+totalFrames;
@@ -378,7 +378,7 @@ $('ask-gemini').onclick=async()=>{
  const providedScript=$('source-script')?.value.trim().slice(0,30000)||'';
  const localVisualScans=[];
  try{
-  const response=await fetch(workerBase+'/plan/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,provided_script:providedScript,style:$('ai-style').value,clips:media,resources,transcript:lastTranscriptSegments,visual_findings:lastVisionFindings,visual_scan:localVisualScans})});
+  const response=await apiFetch(workerBase+'/plan/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,provided_script:providedScript,style:$('ai-style').value,clips:media,resources,transcript:lastTranscriptSegments,visual_findings:lastVisionFindings,visual_scan:localVisualScans})});
   const data=await readWorkerResponse(response);
   let edl=data.plan;
   if(typeof edl==='string'){edl=edl.replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'').trim();edl=JSON.parse(edl);}
@@ -402,12 +402,13 @@ $('ask-gemini').onclick=async()=>{
 const DEFAULT_WORKER_URL='https://montage-ai-api.laazy-pro.workers.dev';
 let workerBase=DEFAULT_WORKER_URL;
 $('worker-url').value=DEFAULT_WORKER_URL;
+async function apiFetch(url,options={}){const headers=new Headers(options.headers||{});const token=sessionStorage.getItem('montage_google_session')||'';if(token)headers.set('Authorization','Bearer '+token);return fetch(url,{...options,headers});}
 async function readWorkerResponse(response){const raw=await response.text();let data;try{data=JSON.parse(raw);}catch{const preview=raw.replace(/\s+/g,' ').slice(0,160);throw new Error('Réponse non JSON (HTTP '+response.status+') : '+(preview||'vide')+'. Vérifie que l’URL pointe vers le Worker Cloudflare.');}if(!response.ok)throw new Error(data?.error||('Erreur HTTP '+response.status));return data;}
 function getWorkerBase(){const entered=$('worker-url').value.trim()||DEFAULT_WORKER_URL;const normalized=(entered.startsWith('https://')||entered.startsWith('http://'))?entered:'https://'+entered;workerBase=normalized.replace(/\/+$/,'');return workerBase;}
 let elevenAudioUrl='';
 $('save-worker').onclick=()=>{const base=getWorkerBase();$('worker-status').textContent='Adresse du relais enregistrée : '+base;};
-$('test-worker').onclick=async()=>{const base=getWorkerBase(),s=$('worker-status');s.textContent='Test en cours…';try{const r=await fetch(base+'/health',{headers:{'Accept':'application/json'}});const d=await readWorkerResponse(r);s.textContent='Relais actif — ElevenLabs : '+(d.services?.elevenlabs?'prêt':'clé manquante')+' · Whisper : '+(d.services?.whisper?'prêt':'binding manquant');}catch(e){s.textContent='Connexion impossible : '+e.message;}};
-$('eleven-generate').onclick=async()=>{getWorkerBase();const text=$('eleven-text').value.trim(),b=$('eleven-generate');if(!workerBase||!text)return;b.disabled=true;b.textContent='Génération…';try{const r=await fetch(workerBase+'/elevenlabs/tts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})});if(!r.ok){const d=await readWorkerResponse(r);throw new Error(d.error||'Erreur '+r.status);}const blob=await r.blob();if(elevenAudioUrl)URL.revokeObjectURL(elevenAudioUrl);elevenAudioUrl=URL.createObjectURL(blob);$('eleven-audio').src=elevenAudioUrl;$('eleven-audio').classList.remove('hidden');const a=document.createElement('a');a.href=elevenAudioUrl;a.download='voix-off-elevenlabs.mp3';a.textContent='Télécharger la voix off MP3';a.className='brief-download';$('worker-status').append(document.createElement('br'),a);}catch(e){$('worker-status').textContent='ElevenLabs : '+e.message;}finally{b.disabled=false;b.textContent='Générer la voix off MP3';}};
+$('test-worker').onclick=async()=>{const base=getWorkerBase(),s=$('worker-status');s.textContent='Test en cours…';try{const r=await apiFetch(base+'/health',{headers:{'Accept':'application/json'}});const d=await readWorkerResponse(r);s.textContent='Relais actif — ElevenLabs : '+(d.services?.elevenlabs?'prêt':'clé manquante')+' · Whisper : '+(d.services?.whisper?'prêt':'binding manquant');}catch(e){s.textContent='Connexion impossible : '+e.message;}};
+$('eleven-generate').onclick=async()=>{getWorkerBase();const text=$('eleven-text').value.trim(),b=$('eleven-generate');if(!workerBase||!text)return;b.disabled=true;b.textContent='Génération…';try{const r=await apiFetch(workerBase+'/elevenlabs/tts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})});if(!r.ok){const d=await readWorkerResponse(r);throw new Error(d.error||'Erreur '+r.status);}const blob=await r.blob();if(elevenAudioUrl)URL.revokeObjectURL(elevenAudioUrl);elevenAudioUrl=URL.createObjectURL(blob);$('eleven-audio').src=elevenAudioUrl;$('eleven-audio').classList.remove('hidden');const a=document.createElement('a');a.href=elevenAudioUrl;a.download='voix-off-elevenlabs.mp3';a.textContent='Télécharger la voix off MP3';a.className='brief-download';$('worker-status').append(document.createElement('br'),a);}catch(e){$('worker-status').textContent='ElevenLabs : '+e.message;}finally{b.disabled=false;b.textContent='Générer la voix off MP3';}};
 // Recherche et import de médias Pixabay via le Worker (clé conservée côté serveur).
 const pixabayButton=$('pixabay-search');
 pixabayButton.onclick=async()=>{
@@ -415,7 +416,7 @@ pixabayButton.onclick=async()=>{
  if(!query){status.textContent='Écris un terme de recherche.';return;}
  getWorkerBase();pixabayButton.disabled=true;status.textContent='Recherche Pixabay en cours…';results.replaceChildren();
  try{
-  const response=await fetch(workerBase+'/pixabay/search?q='+encodeURIComponent(query)+'&media='+encodeURIComponent(kind)+'&per_page=12');
+  const response=await apiFetch(workerBase+'/pixabay/search?q='+encodeURIComponent(query)+'&media='+encodeURIComponent(kind)+'&per_page=12');
   const data=await readWorkerResponse(response);
   if(!data.results?.length){status.textContent='Aucun résultat trouvé. Essaie un autre terme.';return;}
   status.textContent=data.total+' résultat(s) trouvé(s). Choisis ceux à importer.';
@@ -432,7 +433,7 @@ pixabayButton.onclick=async()=>{
    add.onclick=async()=>{
     add.disabled=true;add.textContent='Importation…';
     try{
-     const mediaResponse=await fetch(workerBase+'/pixabay/download?url='+encodeURIComponent(item.media_url));
+     const mediaResponse=await apiFetch(workerBase+'/pixabay/download?url='+encodeURIComponent(item.media_url));
      if(!mediaResponse.ok)throw new Error('Téléchargement refusé (HTTP '+mediaResponse.status+').');
      const blob=await mediaResponse.blob();
      const ext=kind==='video'?(blob.type.includes('webm')?'webm':'mp4'):(blob.type.includes('png')?'png':'jpg');
@@ -449,7 +450,7 @@ pixabayButton.onclick=async()=>{
 };
 
 // Recherche Pexels retirée : aucune clé externe n'est nécessaire.
-$('whisper-run').onclick=async()=>{getWorkerBase();const file=$('whisper-file').files?.[0],box=$('whisper-result'),b=$('whisper-run');if(!workerBase||!file){box.textContent='Choisis un fichier audio.';box.classList.remove('hidden');return;}const form=new FormData();form.append('file',file);b.disabled=true;b.textContent='Transcription Whisper…';box.textContent='Envoi à Cloudflare pour transcription…';box.classList.remove('hidden');try{const r=await fetch(workerBase+'/whisper/transcribe',{method:'POST',body:form});const d=await readWorkerResponse(r);lastTranscriptSegments=Array.isArray(d.segments)?d.segments.map(x=>({start:Number(x.start)||0,end:Number(x.end)||0,text:String(x.text||'')})):[];box.textContent=d.text||'Aucune parole détectée.';if(lastTranscriptSegments.length){const times=document.createElement('small');times.textContent=' · '+lastTranscriptSegments.length+' segments horodatés conservés pour le plan IA.';box.append(times);}const add=document.createElement('button');add.className='mini-button';add.textContent='Ajouter au brief';add.onclick=()=>{$('ai-prompt').value+=($('ai-prompt').value?'\n\n':'')+'Transcription : '+d.text;};box.append(document.createElement('br'),add);}catch(e){box.textContent='Whisper : '+e.message;}finally{b.disabled=false;b.textContent='Transcrire avec Whisper';}};
+$('whisper-run').onclick=async()=>{getWorkerBase();const file=$('whisper-file').files?.[0],box=$('whisper-result'),b=$('whisper-run');if(!workerBase||!file){box.textContent='Choisis un fichier audio.';box.classList.remove('hidden');return;}const form=new FormData();form.append('file',file);b.disabled=true;b.textContent='Transcription Whisper…';box.textContent='Envoi à Cloudflare pour transcription…';box.classList.remove('hidden');try{const r=await apiFetch(workerBase+'/whisper/transcribe',{method:'POST',body:form});const d=await readWorkerResponse(r);lastTranscriptSegments=Array.isArray(d.segments)?d.segments.map(x=>({start:Number(x.start)||0,end:Number(x.end)||0,text:String(x.text||'')})):[];box.textContent=d.text||'Aucune parole détectée.';if(lastTranscriptSegments.length){const times=document.createElement('small');times.textContent=' · '+lastTranscriptSegments.length+' segments horodatés conservés pour le plan IA.';box.append(times);}const add=document.createElement('button');add.className='mini-button';add.textContent='Ajouter au brief';add.onclick=()=>{$('ai-prompt').value+=($('ai-prompt').value?'\n\n':'')+'Transcription : '+d.text;};box.append(document.createElement('br'),add);}catch(e){box.textContent='Whisper : '+e.message;}finally{b.disabled=false;b.textContent='Transcrire avec Whisper';}};
 
 
 // --- Authentification obligatoire : Google ou e-mail / mot de passe ---
@@ -522,7 +523,7 @@ $('auto-edit').addEventListener('click', async () => {
      if(!frame)continue;
      const form=new FormData();form.append('file',frame,'image.jpg');
      form.append('question','Décris précisément les personnes, actions, réactions, expressions visibles, cadrage et éléments importants pour un montage de divertissement. Ne déduis pas ce qui est hors champ.');
-     const response=await fetch(base+'/vision/analyze',{method:'POST',body:form});
+     const response=await apiFetch(base+'/vision/analyze',{method:'POST',body:form});
      const observation=await readWorkerResponse(response);
      if(observation.answer)lastVisionFindings.push({clip_index:i,clip_name:clip.file.name,time_seconds:event.time_seconds,visual_description:String(observation.answer).slice(0,1200)});
     }catch(visionError){say('Analyse sémantique ignorée pour une image : '+String(visionError.message||visionError).slice(0,120));}
@@ -544,7 +545,7 @@ $('auto-edit').addEventListener('click', async () => {
      await execTimed(['-ss',String(offset),'-i',audioName,'-t',String(length),'-vn','-ac','1','-ar','16000','-b:a','32k','-f','mp3',chunkName],'Extraction audio',120000);
      const bytes=await ffmpeg.readFile(chunkName);
      const form=new FormData();form.append('file',new Blob([bytes],{type:'audio/mpeg'}),'transcription.mp3');
-     const response=await fetch(base+'/whisper/transcribe',{method:'POST',body:form});
+     const response=await apiFetch(base+'/whisper/transcribe',{method:'POST',body:form});
      const data=await readWorkerResponse(response);
      if(Array.isArray(data.segments))lastTranscriptSegments.push(...data.segments.map(x=>({clip_index:i,start:(Number(x.start)||0)+offset,end:(Number(x.end)||0)+offset,text:String(x.text||'')})));
     }catch(e){
@@ -558,7 +559,7 @@ $('auto-edit').addEventListener('click', async () => {
   for(const entry of assets.filter(a=>a.file.type.startsWith('audio/')&&a.file.size<=20*1024*1024)){
    say('Transcription Whisper · '+entry.file.name);
    const form=new FormData();form.append('file',entry.file,entry.file.name);
-   const response=await fetch(base+'/whisper/transcribe',{method:'POST',body:form});
+   const response=await apiFetch(base+'/whisper/transcribe',{method:'POST',body:form});
    const data=await readWorkerResponse(response);
    if(Array.isArray(data.segments))lastTranscriptSegments.push(...data.segments.map(x=>({start:Number(x.start)||0,end:Number(x.end)||0,text:String(x.text||'')})));
   }
@@ -567,7 +568,7 @@ $('auto-edit').addEventListener('click', async () => {
   const media=sourceClips.map((c,i)=>({ordre:i+1,nom:c.file.name,duree_secondes:Number((c.out-c.in).toFixed(2)),debut:Number(c.in.toFixed(2)),fin:Number(c.out.toFixed(2))}));
   const resources=assets.map(a=>({nom:a.file.name,type:a.file.type,taille_mo:Number((a.file.size/1048576).toFixed(1))}));
   say('L’IA construit le découpage, les titres, les zooms et les pistes audio…');
-  const response=await fetch(base+'/plan/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,provided_script:providedScript,style:$('ai-style').value,clips:media,resources,transcript:lastTranscriptSegments,visual_findings:lastVisionFindings,visual_scan:localVisualScans})});
+  const response=await apiFetch(base+'/plan/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,provided_script:providedScript,style:$('ai-style').value,clips:media,resources,transcript:lastTranscriptSegments,visual_findings:lastVisionFindings,visual_scan:localVisualScans})});
   const data=await readWorkerResponse(response);let edl=data.plan;
   if(typeof edl==='string')edl=JSON.parse(edl.replace(/^\x60{3}(?:json)?\s*/i,'').replace(/\s*\x60{3}$/,'').trim());
   if(!edl||!Array.isArray(edl.cuts)||!Array.isArray(edl.titles)||!Array.isArray(edl.zooms)||!Array.isArray(edl.audio))throw new Error('Le plan IA reçu est incomplet.');
@@ -617,12 +618,12 @@ $('auto-edit').addEventListener('click', async () => {
     // Priorité aux plans vidéo courts; repli sur une image si aucune vidéo légère n'est disponible.
     let candidate=null;
     for(const mediaType of ['video','image']){
-     const search=await fetch(base+'/pixabay/search?q='+encodeURIComponent(query)+'&media='+mediaType+'&per_page=5');
+     const search=await apiFetch(base+'/pixabay/search?q='+encodeURIComponent(query)+'&media='+mediaType+'&per_page=5');
      const found=await readWorkerResponse(search);candidate=found.results?.find(x=>x.media_url);
      if(candidate)break;
     }
     if(!candidate)continue;
-    const media=await fetch(base+'/pixabay/download?url='+encodeURIComponent(candidate.media_url));
+    const media=await apiFetch(base+'/pixabay/download?url='+encodeURIComponent(candidate.media_url));
     if(!media.ok)continue;
     const blob=await media.blob();
     const isImage=blob.type.startsWith('image/'),isVideo=blob.type==='video/mp4'||blob.type==='video/webm';
@@ -643,7 +644,7 @@ $('auto-edit').addEventListener('click', async () => {
   if(voiceScript){
    try{
     say('ElevenLabs génère la voix off…');
-    const tts=await fetch(base+'/elevenlabs/tts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:voiceScript})});
+    const tts=await apiFetch(base+'/elevenlabs/tts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:voiceScript})});
     if(!tts.ok)await readWorkerResponse(tts);
     const voiceBlob=await tts.blob();
     if(voiceBlob.size){
@@ -664,7 +665,7 @@ $('auto-edit').addEventListener('click', async () => {
    try{
     say('Whisper synchronise les sous-titres de la voix off…');
     const form=new FormData();form.append('file',assets[generatedVoiceIndex].file,assets[generatedVoiceIndex].file.name);
-    const response=await fetch(base+'/whisper/transcribe',{method:'POST',body:form});const spoken=await readWorkerResponse(response);
+    const response=await apiFetch(base+'/whisper/transcribe',{method:'POST',body:form});const spoken=await readWorkerResponse(response);
     if(Array.isArray(spoken.segments)){for(const seg of spoken.segments){const text=String(seg.text||'').trim(),at=Math.max(0,Number(seg.start)||0),end=Math.max(at+.25,Number(seg.end)||at+1);if(text)titleItems.push({at,duration:Math.min(5,end-at),text:text.slice(0,100),size:25,color:'#ffffff',position:'bottom',style:'subtitle'});}}
    }catch(e){say('Sous-titres de voix off non générés par Whisper : '+String(e.message||e).slice(0,120));}
   }
