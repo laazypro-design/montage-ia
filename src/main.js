@@ -592,7 +592,19 @@ $('auto-edit').addEventListener('click', async () => {
   zoomItems=edl.zooms.filter(z=>Number(z.duration)>0&&Number(z.strength)>1).map(z=>({...z}));
   // Rechercher puis importer automatiquement les images de coupe demandées par l'IA.
   autoVisualItems=[];
-  const visualRequests=Array.isArray(edl.visual_assets)?edl.visual_assets.slice(0,3):[];
+  // Garde-fou éditorial : une illustration externe doit être reliée à une preuve réelle.
+  // Les mots du brief ne suffisent pas : il faut un élément dans la transcription ou une observation Moondream horodatée.
+  const normalizeEvidence=value=>String(value||'').toLocaleLowerCase('fr').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').split(/\\s+/).filter(w=>w.length>=4&&!['dans','avec','pour','mais','donc','alors','cette','celui','celle','video','image','moment','scene','plan','clip','faire','etre','avoir','plus','tres','comme','that','this','from','with','into'].includes(w));
+  const groundedEvidence=[...lastTranscriptSegments.map(s=>s.text),...lastVisionFindings.filter(v=>Number.isFinite(Number(v.time_seconds))).map(v=>v.visual_description)].join(' ');
+  const evidenceWords=new Set(normalizeEvidence(groundedEvidence));
+  const visualRequests=(Array.isArray(edl.visual_assets)?edl.visual_assets:[]).filter(item=>{
+   const queryWords=normalizeEvidence(item.query);
+   const supported=queryWords.some(word=>evidenceWords.has(word));
+   if(!supported)console.info('Illustration ignorée : aucune preuve contextuelle suffisante.',item.query);
+   return supported;
+  }).slice(0,3);
+  const finalTimelineDuration=edl.cuts.reduce((sum,c)=>sum+Number(c.source_out)-Number(c.source_in),0);
+
   for(let vi=0;vi<visualRequests.length;vi++){
    const request=visualRequests[vi],query=String(request.query||'').trim().slice(0,90);
    if(!query)continue;
