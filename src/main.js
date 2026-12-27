@@ -375,7 +375,7 @@ $('ask-gemini').onclick=async()=>{
  const media=clips.map((c,i)=>({ordre:i+1,nom:c.file.name,duree_secondes:Number((c.out-c.in).toFixed(1)),debut:Number(c.in.toFixed(1)),fin:Number(c.out.toFixed(1))}));
  const resources=assets.map(a=>({nom:a.file.name,type:a.file.type,taille_mo:Number((a.file.size/1048576).toFixed(1))}));
  try{
-  const response=await fetch(workerBase+'/plan/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,style:$('ai-style').value,clips:media,resources,transcript:lastTranscriptSegments,visual_findings:lastVisionFindings,visual_scan:localVisualScans})});
+  const response=await fetch(workerBase+'/plan/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,provided_script:providedScript,style:$('ai-style').value,clips:media,resources,transcript:lastTranscriptSegments,visual_findings:lastVisionFindings,visual_scan:localVisualScans})});
   const data=await readWorkerResponse(response);
   let edl=data.plan;
   if(typeof edl==='string'){edl=edl.replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'').trim();edl=JSON.parse(edl);}
@@ -560,6 +560,7 @@ $('auto-edit').addEventListener('click', async () => {
    if(Array.isArray(data.segments))lastTranscriptSegments.push(...data.segments.map(x=>({start:Number(x.start)||0,end:Number(x.end)||0,text:String(x.text||'')})));
   }
   const prompt=$('ai-prompt').value.trim()||'Crée un montage de divertissement YouTube rythmé et cohérent. Garde les meilleures réactions, punchlines et moments forts, respecte le contexte des phrases et évite les coupes arbitraires.';
+  const providedScript=$('source-script')?.value.trim().slice(0,30000)||'';
   const media=sourceClips.map((c,i)=>({ordre:i+1,nom:c.file.name,duree_secondes:Number((c.out-c.in).toFixed(2)),debut:Number(c.in.toFixed(2)),fin:Number(c.out.toFixed(2))}));
   const resources=assets.map(a=>({nom:a.file.name,type:a.file.type,taille_mo:Number((a.file.size/1048576).toFixed(1))}));
   say('L’IA construit le découpage, les titres, les zooms et les pistes audio…');
