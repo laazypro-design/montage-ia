@@ -40,14 +40,23 @@ async function signSession(payload, secret) {
   return data+"."+b64url(sig);
 }
 async function verifySession(token, secret) {
-  const parts=String(token||"").split(".");
-  if(parts.length!==3)return null;
-  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
-  const sig=Uint8Array.from(atob(parts[2].replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-parts[2].length%4)%4)),c=>c.charCodeAt(0));
-  const ok=await crypto.subtle.verify("HMAC",key,sig,new TextEncoder().encode(parts[0]+"."+parts[1]));
-  if(!ok)return null;
-  const payload=JSON.parse(atob(parts[1].replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-parts[1].length%4)%4)));
-  return payload.exp>Date.now()/1000?payload:null;
+  try {
+    if (!secret || typeof token !== "string" || token.length > 4096) return null;
+    const parts = token.split(".");
+    if (parts.length !== 3 || parts.some(part => !/^[A-Za-z0-9_-]+$/.test(part))) return null;
+    const decode = part => {
+      const base64 = part.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - part.length % 4) % 4);
+      return new Uint8Array(atob(base64).split("").map(char => char.charCodeAt(0)));
+    };
+    const header = JSON.parse(new TextDecoder().decode(decode(parts[0])));
+    if (header.alg !== "HS256" || header.typ !== "JWT") return null;
+    const payload = JSON.parse(new TextDecoder().decode(decode(parts[1])));
+    if (!payload || typeof payload.sub !== "string" || !payload.sub || !Number.isFinite(payload.exp) || payload.exp <= Date.now() / 1000) return null;
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+    return await crypto.subtle.verify("HMAC", key, decode(parts[2]), new TextEncoder().encode(parts[0] + "." + parts[1])) ? payload : null;
+  } catch {
+    return null;
+  }
 }
 
 
