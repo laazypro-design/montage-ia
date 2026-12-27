@@ -123,6 +123,18 @@ export default {
       return json({ok:true,user:{id:user.sub,email:user.email,name:user.name,picture:user.picture}},200,origin);
     }
 
+    // Les services qui consomment des quotas ou des secrets nécessitent une session valide.
+    const protectedRoutes = new Set([
+      "/elevenlabs/tts", "/plan/generate", "/vision/analyze",
+      "/pixabay/search", "/pixabay/download", "/whisper/transcribe"
+    ]);
+    if (protectedRoutes.has(url.pathname)) {
+      const token = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+      let user = null;
+      try { user = await verifySession(token, sessionSecret(env)); } catch { user = null; }
+      if (!user || !user.sub || !user.exp) return fail("Connecte-toi pour utiliser les services IA.", 401, origin);
+    }
+
     if (url.pathname === "/health" && request.method === "GET") {
       return json({ ok: true, services: {
         elevenlabs: Boolean(env.ELEVENLABS_API_KEY),
