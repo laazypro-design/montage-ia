@@ -1,64 +1,54 @@
-# ÉTAT DU PROJET — MONTAGE AI
+# AUDIT ET ÉTAT TECHNIQUE — MONTAGE AI
 
-Dernière mise à jour : 2026-12-25
+Dernière vérification du dépôt : 27 décembre 2026  
+Branche de travail : `main`  
+Branche de sauvegarde avant corrections : `audit/pre-fix-2026-12-27`
 
-## Architecture actuelle
-- Application web statique hébergée par GitHub Pages.
-- Traitement vidéo actuel : FFmpeg.wasm dans le navigateur, sur l'appareil.
-- Aucun serveur de rendu cloud n'est connecté à cette version.
-- Aucun rush vidéo n'est envoyé à GitHub ou à un serveur MONTAGE AI.
-- Chromebook cible : ASUS, 4 Go de RAM ; traitement mono-thread.
+## Architecture observée
 
-## Fonctionnalités présentes dans le code
-- Interface française responsive.
-- Import local par sélecteur ou glisser-déposer.
-- Formats d'entrée annoncés : MP4, MOV, WEBM, MKV (compatibilité réelle selon les codecs).
-- Limite de fichier : 150 Mo ; recommandation pratique : moins de 100 Mo, court et 720p.
-- Détection des silences audio et conservation des segments actifs.
-- Gestion prévue des vidéos sans piste audio.
-- Sortie MP4 H.264, audio AAC si piste audio présente.
-- Formats de sortie 16:9, 9:16 et dimensions d'origine.
-- Prévisualisation et téléchargement.
-- Nettoyage des fichiers temporaires FFmpeg et des écouteurs de progression/log.
-- Graphe FFmpeg utilisant split/asplit pour alimenter les filtres de chaque segment.
+- Application statique Vite / GitHub Pages.
+- Client JavaScript : `src/main.js`, logique de timeline dans `src/timeline.js`, filtre de pertinence dans `src/evidence.js`.
+- Rendu vidéo local : FFmpeg.wasm, mono-thread, dans le navigateur.
+- Worker Cloudflare : authentification, Workers AI (Llama pour le plan, Moondream pour images clés, Whisper pour audio), ElevenLabs TTS, Pixabay.
+- IndexedDB conserve localement les projets et les fichiers.
+- D1 conserve les comptes e-mail.
+- GitHub Actions exécute tests, compilation et déploiement.
 
-## Analyse visuelle Moondream — code ajouté, déploiement Worker restant
-- L'interface contient un panneau d'analyse d'image dans l'espace IA ; il sélectionne les images importées dans la bibliothèque.
-- Le navigateur envoie l'image et la question au endpoint `/vision/analyze` du Worker.
-- Le Worker appelle `@cf/moondream/moondream3.1-9B-A2B` via le binding Workers AI `AI` ; limite d'image définie à 5 Mo.
-- La route est ajoutée au code source `cloudflare/worker.js`, et la documentation de mise à jour est dans `cloudflare/CONFIGURATION.md`.
-- Important : le Worker actuellement déployé n'a pas encore reçu cette nouvelle version. Le déploiement via API n'a pas été effectué afin de ne pas écraser le secret ElevenLabs existant ; la mise à jour doit être faite dans l'éditeur Cloudflare en conservant les bindings et secrets.
+## Corrections appliquées pendant l'audit
 
-## Vérifications automatisées
-- GitHub Actions : build réussi pour le commit `5dad143683ae28fa967123708a1528649162e90f`.
-- GitHub Actions : build ET déploiement réussis pour le commit `d0787a884f0734dbe38b42279d2aeb09ac796e3a`.
-- Le workflow a terminé les étapes configure-pages, upload-pages-artifact et deploy-pages sans erreur.
-- Ces vérifications prouvent la compilation et le déploiement du site, pas le rendu d'une vidéo réelle.
+1. Déclaration de variables manquantes dans le parcours manuel de génération du plan : ajout du script facultatif et d'une liste locale d'observations visuelles vide dans ce parcours.
+2. Filtre de pertinence Pixabay : extraction des mots français avec normalisation Unicode corrigée, déplacée dans `src/evidence.js`, avec tests dédiés.
+3. Import manuel Pixabay : téléchargement relayé par le Worker plutôt que directement depuis l'URL CDN, pour respecter la restriction de domaine et éviter les erreurs CORS.
+4. Import vidéo refusé (>150 Mo) : révocation de l'URL objet créée avant le rejet.
+5. Sauvegarde de projet : ajout des incrustations, transcriptions, observations visuelles, prompt, script et style ; restauration correspondante.
+6. IndexedDB : fermeture de la connexion après transaction et fermeture lors d'un changement de version.
+7. API Worker : les routes de TTS, plan IA, vision, Pixabay et Whisper exigent désormais une session valide.
+8. Validation JWT : rejet des tokens malformés, en-têtes non HS256, payloads invalides et exceptions de décodage.
+9. CI : ajout d'une vérification de syntaxe Node du Worker avant les tests unitaires.
+10. Documentation README actualisée pour décrire les fonctionnalités et limites présentes.
 
-## Limites / validations encore nécessaires
-- L'analyse Moondream n'est pas encore opérationnelle sur le site public tant que la nouvelle version du Worker n'est pas déployée.
-- Aucun essai réel d'analyse photo n'a encore été effectué sur le Worker déployé.
-- Aucun test de rendu vidéo réel dans ChromeOS ou sur le Chromebook physique n'a été exécuté.
-- Le comportement dépend des codecs du fichier, de la RAM disponible et des limites du navigateur.
-- FFmpeg.wasm est lent et gourmand en mémoire ; les vidéos longues/4K risquent d'échouer.
-- Le pourcentage de progression fourni par FFmpeg reste indicatif.
-- Le format 16:9 / 9:16 ajoute des bandes de remplissage ; pas de recadrage intelligent.
-- Les pauses sont détectées au volume sonore : bruit de fond et musique peuvent réduire la précision.
-- Le premier chargement du moteur nécessite Internet.
-- Les vidéos sans audio sont exportées sans piste audio.
+## Tests automatisés
 
-## Choix produit demandés
-- Ambition : éditeur plus complet, en plusieurs livraisons vérifiables.
-- IA : mixte, fonctions locales gratuites par défaut et services externes facultatifs.
-- Traitement souhaité : cloud.
-- Design : refonte autorisée.
-- Autorisation : modifications et publications gratuites autorisées sans validation à chaque commit.
+Le dépôt contient des tests unitaires de logique de timeline et de filtre de pertinence. Le workflow GitHub Actions vérifie également la syntaxe du Worker, lance les tests et construit le site.
 
-## Écart important à résoudre
-Le choix « cloud » n'est pas encore implémenté. GitHub Pages ne réalise que l'hébergement statique ; il ne fournit pas de calcul vidéo pour les visiteurs. Aucun service cloud tiers ne sera activé ni aucune vidéo transmise sans choix explicite, vérification des conditions et information claire sur les quotas/coûts.
+**À confirmer après le dernier commit :** résultat complet du workflow Actions (tests, build et déploiement).
 
-## Prochaines priorités
-1. Faire valider les parcours vidéo avec des fichiers de test courts et divers.
-2. Améliorer les outils de montage et l'interface sans dépasser les capacités Chromebook.
-3. Étudier une architecture cloud réellement gratuite/à quota gratuit et ses limites ; ne pas promettre du gratuit illimité.
-4. Ajouter les options IA externes seulement comme fonctions facultatives, avec gestion sécurisée des clés et consentement explicite.
+## Limites / risques encore ouverts
+
+- Pas de test de bout en bout avec fichiers vidéo représentatifs dans ChromeOS/Chromebook 4 Go.
+- Pas de vérification audio instrumentée du MP4 final (présence, niveau RMS, durée de musique/voix) ; le mixage FFmpeg doit être testé avec un fichier réel.
+- Pas de test navigateur réel des parcours Google OAuth, e-mail, import Pixabay, Whisper, Moondream et ElevenLabs après protection des routes.
+- Pas de limitation de débit / quota par utilisateur sur les routes Worker. La session limite les appels anonymes, mais un compte peut encore consommer les quotas.
+- Pas de vérification d'adresse e-mail à l'inscription, ni de procédure de réinitialisation de mot de passe.
+- OAuth Google n'utilise pas PKCE/nonce ; l'état OAuth est vérifié par cookie. Une revue de sécurité OAuth approfondie reste nécessaire.
+- Les sessions sont stockées dans sessionStorage ; elles restent accessibles au JavaScript de la page en cas de XSS.
+- Les mots de passe PBKDF2 utilisent 150 000 itérations ; une politique de limitation de tentatives de connexion reste nécessaire.
+- Le dépôt ne contient pas de lockfile npm ; les installations ne sont donc pas totalement reproductibles.
+- Les tests actuels ne couvrent pas les graphes FFmpeg, les formats/codec, les projets IndexedDB, les routes API ni l'authentification.
+- Le scan vidéo observe les images présentées par le navigateur, pas toutes les images encodées. Moondream ne fait qu'une analyse de quelques images clés.
+- Les fichiers vidéo sont entièrement chargés dans la mémoire FFmpeg.wasm ; le seuil de taille ne garantit pas la disponibilité mémoire.
+- Les limites de quotas gratuites Cloudflare/ElevenLabs peuvent bloquer des traitements.
+
+## Évaluation provisoire
+
+L'application possède une architecture fonctionnelle identifiable et les principaux services sont câblés, mais la qualité ne peut pas être qualifiée de production-ready tant que les tests de rendu réel, la limitation de débit, les tests de sécurité OAuth et les tests de bout en bout ne sont pas réalisés.
