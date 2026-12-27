@@ -564,7 +564,8 @@ $('auto-edit').addEventListener('click', async () => {
   const media=sourceClips.map((c,i)=>({ordre:i+1,nom:c.file.name,duree_secondes:Number((c.out-c.in).toFixed(2)),debut:Number(c.in.toFixed(2)),fin:Number(c.out.toFixed(2))}));
   const resources=assets.map(a=>({nom:a.file.name,type:a.file.type,taille_mo:Number((a.file.size/1048576).toFixed(1))}));
   say('L’IA construit le découpage, les titres, les zooms et les pistes audio…');
-  const response=await fetch(base+'/plan/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,style:$('ai-style').value,clips:media,resources,transcript:lastTranscriptSegments,visual_findings:lastVisionFindings,visual_scan:localVisualScans})});
+  const providedScript=$('source-script')?.value.trim().slice(0,30000)||'';
+  const response=await fetch(base+'/plan/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,provided_script:providedScript,style:$('ai-style').value,clips:media,resources,transcript:lastTranscriptSegments,visual_findings:lastVisionFindings,visual_scan:localVisualScans})});
   const data=await readWorkerResponse(response);let edl=data.plan;
   if(typeof edl==='string')edl=JSON.parse(edl.replace(/^\x60{3}(?:json)?\s*/i,'').replace(/\s*\x60{3}$/,'').trim());
   if(!edl||!Array.isArray(edl.cuts)||!Array.isArray(edl.titles)||!Array.isArray(edl.zooms)||!Array.isArray(edl.audio))throw new Error('Le plan IA reçu est incomplet.');
@@ -591,6 +592,9 @@ $('auto-edit').addEventListener('click', async () => {
    timelineOffset+=duration;
   }
   zoomItems=edl.zooms.filter(z=>Number(z.duration)>0&&Number(z.strength)>1).map(z=>({...z}));
+  const wantsMusic=/musique|music|bande sonore|fond sonore/i.test(prompt);
+  const wantsVoice=/voix off|voix-off|narration|voice.?over/i.test(prompt);
+  const wantsCaptions=/sous.?titres|sous titres|caption/i.test(prompt);
   // Rechercher puis importer automatiquement les images de coupe demandées par l'IA.
   autoVisualItems=[];
   // Garde-fou éditorial : une illustration externe doit être reliée à une preuve réelle.
@@ -634,7 +638,9 @@ $('auto-edit').addEventListener('click', async () => {
   }
   // Générer réellement la voix off si le modèle a fourni un script exploitable.
   let generatedVoiceIndex=-1;
-  const voiceScript=String(edl.voiceover_script||'').trim().slice(0,2500);
+  let voiceScript=String(edl.voiceover_script||'').trim().slice(0,2500);
+  if(!voiceScript&&wantsVoice&&lastTranscriptSegments.length)voiceScript=lastTranscriptSegments.map(x=>String(x.text||'').trim()).filter(Boolean).join(' ').slice(0,2200);
+  if(!voiceScript&&wantsVoice&&providedScript)voiceScript=providedScript.slice(0,2200);
   if(voiceScript){
    try{
     say('ElevenLabs génère la voix off…');
@@ -652,19 +658,29 @@ $('auto-edit').addEventListener('click', async () => {
     }
    }catch(voiceError){say('Voix off indisponible sur ce quota : le montage continue sans narration.');}
   }
-  if(!edl.audio.some(x=>String(x.type||'').toLowerCase()==='music')){const timelineDuration=edl.cuts.reduce((sum,c)=>sum+Number(c.source_out)-Number(c.source_in),0);edl.audio.push({type:'music',at:0,duration:timelineDuration,description:'Musique de fond originale générée localement',volume:.14});}
+  const timelineDuration=edl.cuts.reduce((sum,c)=>sum+Number(c.source_out)-Number(c.source_in),0);
+  if(wantsMusic&&!edl.audio.some(x=>String(x.type||'').toLowerCase()==='music'))edl.audio.push({type:'music',at:0,duration:timelineDuration,description:'Musique de fond originale générée localement',volume:.22});
+  if(wantsMusic){const musicEvent=edl.audio.find(x=>String(x.type||'').toLowerCase()==='music');if(musicEvent){musicEvent.at=0;musicEvent.duration=timelineDuration;musicEvent.volume=Math.max(.18,Math.min(.28,Number(musicEvent.volume)||.22));}}
+  if(generatedVoiceIndex>=0&&wantsCaptions){
+   try{
+    say('Whisper synchronise les sous-titres de la voix off…');
+    const form=new FormData();form.append('file',assets[generatedVoiceIndex].file,assets[generatedVoiceIndex].file.name);
+    const response=await fetch(base+'/whisper/transcribe',{method:'POST',body:form});const spoken=await readWorkerResponse(response);
+    if(Array.isArray(spoken.segments)){for(const seg of spoken.segments){const text=String(seg.text||'').trim(),at=Math.max(0,Number(seg.start)||0),end=Math.max(at+.25,Number(seg.end)||at+1);if(text)titleItems.push({at,duration:Math.min(5,end-at),text:text.slice(0,100),size:25,color:'#ffffff',position:'bottom',style:'subtitle'});}}
+   }catch(e){say('Sous-titres de voix off non générés par Whisper : '+String(e.message||e).slice(0,120));}
+  }
   const generatedAudioByEvent=new Map();
   for(let ai=0;ai<edl.audio.length;ai++){
    const event=edl.audio[ai],type=String(event.type||'').toLowerCase(),description=String(event.description||type);
-   if(type==='music'&&!assets.some(a=>a.file.type.startsWith('audio/')&&/music|musique|background|fond sonore/i.test(a.file.name))){
+   if(type==='music'&&(wantsMusic||!assets.some(a=>a.file.type.startsWith('audio/')&&/music|musique|background|fond sonore/i.test(a.file.name)))){
     say('Création d’une musique originale en local…');
-    const file=makeProceduralWav('music',19.2,'MONTAGE-AI-musique-originale.wav');addAssets([file]);generatedAudioByEvent.set(ai,{assetIndex:assets.findIndex(a=>a.file.name===file.name),loop:true});
+    const file=makeProceduralWav('music',19.2,'MONTAGE-AI-musique-originale-'+ai+'.wav');addAssets([file]);generatedAudioByEvent.set(ai,{assetIndex:assets.findIndex(a=>a.file.name===file.name),loop:true});
    }else if(type==='sfx'){
     const kind=/whoosh|transition|balayage/i.test(description)?'whoosh':/impact|boom|choc/i.test(description)?'impact':/pop|click|notification/i.test(description)?'pop':'tone';
     const file=makeProceduralWav(kind,1.8,'MONTAGE-AI-effet-'+ai+'.wav');addAssets([file]);generatedAudioByEvent.set(ai,{assetIndex:assets.findIndex(a=>a.file.name===file.name),loop:false});
    }
   }
-  audioItems=edl.audio.filter(x=>['music','sfx','voiceover'].includes(String(x.type||'').toLowerCase())).map((x,index)=>{const eventIndex=edl.audio.indexOf(x),generated=generatedAudioByEvent.get(eventIndex);return {assetIndex:String(x.type).toLowerCase()==='voiceover'?generatedVoiceIndex:generated?.assetIndex??assets.findIndex(a=>a.file.type.startsWith('audio/')&&a.file.name.toLowerCase().includes(String(x.description||'').toLowerCase())),loop:Boolean(generated?.loop),at:Number(x.at)||0,duration:Number(x.duration)||5,volume:Number(x.volume??(String(x.type).toLowerCase()==='music'?.16:.3)),description:String(x.description||x.type||'Audio suggéré'),type:x.type||'sfx'};}).filter(x=>x.assetIndex>=0);
+  audioItems=edl.audio.filter(x=>['music','sfx','voiceover'].includes(String(x.type||'').toLowerCase())).map(x=>{const eventIndex=edl.audio.indexOf(x),generated=generatedAudioByEvent.get(eventIndex),type=String(x.type||'').toLowerCase();let assetIndex=type==='voiceover'?generatedVoiceIndex:(generated?.assetIndex??assets.findIndex(a=>a.file.type.startsWith('audio/')&&a.file.name.toLowerCase().includes(String(x.description||'').toLowerCase())));if(type==='music'&&wantsMusic&&generated)assetIndex=generated.assetIndex;return {assetIndex,loop:Boolean(generated?.loop),at:Number(x.at)||0,duration:Number(x.duration)||5,volume:Number(x.volume??(type==='music'?.22:type==='voiceover'?.9:.3)),description:String(x.description||x.type||'Audio suggéré'),type:x.type||'sfx'};}).filter(x=>x.assetIndex>=0);
   titleItem=titleItems[0]||null;selectedClip=0;selectedKind='clip';selectedAudio=-1;
   renderLists();renderStudio();if(clips.length)selectClip(0);
   say('Plan appliqué · '+clips.length+' segments · '+titleItems.length+' titres · '+zoomItems.length+' zooms. Préparation de l’export MP4…');
