@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/copy-ffmpeg-core.mjs && vite build",
-    "test": "node --test"
+    "test": "node --check cloudflare/worker.js && node --test"
   },
   "dependencies": {
     "@ffmpeg/core": "0.13.0",
