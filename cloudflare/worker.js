@@ -138,7 +138,7 @@ export default {
       "/pixabay/search", "/pixabay/download", "/whisper/transcribe"
     ]);
     if (protectedRoutes.has(url.pathname)) {
-      const token = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+      const token = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
       let user = null;
       try { user = await verifySession(token, sessionSecret(env)); } catch { user = null; }
       if (!user || !user.sub || !user.exp) return fail("Connecte-toi pour utiliser les services IA.", 401, origin);
